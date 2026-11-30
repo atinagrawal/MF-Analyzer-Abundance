@@ -102,6 +102,17 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+// Fisher-Yates -- returns a new array, doesn't mutate the input (PROVIDERS
+// is module-level and must stay in its declared order for readability).
+function shuffle(arr) {
+  const a = arr.slice();
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
 async function fetchWithRetry(url, options = {}, retries = 2, delayMs = 800) {
   for (let i = 0; i <= retries; i++) {
     try {
@@ -1858,7 +1869,18 @@ async function run() {
   const providers = {};
   const quotaState = { exhausted: false };
   const providerArg = process.argv.find((a) => a.startsWith('--provider='))?.split('=')[1];
-  const targetProviders = providerArg ? PROVIDERS.filter((p) => p.key.toLowerCase() === providerArg.toLowerCase()) : PROVIDERS;
+  // The Gemini free tier's daily quota has consistently run out partway
+  // through a run (observed stopping anywhere from provider #4 to #10 of
+  // 19) -- with a fixed iteration order, that means every provider past
+  // the usual cutoff point never gets a genuine re-extraction attempt,
+  // run after run, and quietly coasts on whichever month its data last
+  // happened to land before the ceiling. Shuffling the order each run
+  // (only when processing the full list, not a single --provider= target)
+  // spreads that cutoff across a different subset of providers every
+  // time, so no provider is structurally locked out of ever refreshing.
+  const targetProviders = providerArg
+    ? PROVIDERS.filter((p) => p.key.toLowerCase() === providerArg.toLowerCase())
+    : shuffle(PROVIDERS);
 
   if (providerArg && existing?.providers) {
     for (const [k, v] of Object.entries(existing.providers)) {
