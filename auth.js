@@ -40,6 +40,7 @@ import Resend          from 'next-auth/providers/resend';
 import PostgresAdapter from '@auth/pg-adapter';
 import pool            from '@/lib/db';
 import { randomInt }   from 'crypto';
+import { isDisposableEmail } from '@/lib/emailValidation';
 
 // ── Branded HTML email ────────────────────────────────────────────────────────
 
@@ -265,7 +266,24 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     // that claim to link into an existing account. Every real Google
     // consumer account has this set true; false/missing would mean a
     // non-compliant or misconfigured OAuth response, not a real user.
-    async signIn({ account, profile }) {
+    async signIn({ account, profile, user }) {
+      // Reject throwaway/temp-mail domains (e.g. a fake lead signing up with
+      // a jysnk.com-style aggregator address) BEFORE Resend sends a
+      // verification email or a Google account gets linked. For Resend this
+      // runs on the "send the email" request too (email.verificationRequest
+      // === true), so no email is sent to begin with.
+      const signInEmail = account?.provider === 'google' ? profile?.email : user?.email;
+      if (isDisposableEmail(signInEmail)) {
+        return '/login?error=DisposableEmail';
+      }
+
+      // Admin-blocked account (see app/api/admin/users PATCH). `user` here
+      // is the existing DB row for a returning sign-in -- a brand-new
+      // signup never has this set, since the column defaults to false.
+      if (user?.is_blocked) {
+        return '/login?error=AccountBlocked';
+      }
+
       if (account?.provider === 'google') {
         return profile?.email_verified === true;
       }
@@ -274,8 +292,13 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
 
     async session({ session, user }) {
       if (session?.user) {
-        session.user.id   = user.id;
-        session.user.role = user.role ?? 'client';
+        session.user.id      = user.id;
+        session.user.role    = user.role ?? 'client';
+        // Already-signed-in user who gets blocked mid-session (signIn only
+        // runs again on their NEXT sign-in attempt) -- see
+        // components/BlockedAccountGate.jsx, which reads this to redirect
+        // them to /account-blocked.
+        session.user.blocked = user.is_blocked === true;
         // Include plan so client components can check without extra fetch
         const plan    = user.plan ?? 'free';
         const expires = user.plan_expires_at ? new Date(user.plan_expires_at) : null;

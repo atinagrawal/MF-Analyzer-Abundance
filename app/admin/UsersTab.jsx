@@ -59,6 +59,20 @@ function RoleBadge({ role }) {
   );
 }
 
+function BlockedBadge() {
+  return (
+    <span style={{
+      fontSize: '.52rem', fontWeight: 800, letterSpacing: '.5px',
+      textTransform: 'uppercase', padding: '2px 8px', borderRadius: 4,
+      fontFamily: "'JetBrains Mono', monospace",
+      background: '#ffebee', color: 'var(--neg)', border: '1px solid #ffcdd2',
+      marginLeft: 4,
+    }}>
+      Blocked
+    </span>
+  );
+}
+
 function PlanBadge({ plan, planExpiresAt }) {
   if (!plan || plan === 'free') return null;
 
@@ -197,7 +211,7 @@ function EditableName({ user, nameChanging, onNameChange, isAdmin = true }) {
  *  granting Pro, or changing someone's role are admin-only actions (server-enforced —
  *  the PATCH endpoint 403s a distributor regardless — this just avoids showing controls
  *  that wouldn't work). */
-function RoleAndPlanSelect({ user, sessionUserId, distributors = [], roleChanging, planChanging, distributorChanging, onRoleChange, onPlanChange, onDistributorChange, isAdmin = true }) {
+function RoleAndPlanSelect({ user, sessionUserId, distributors = [], roleChanging, planChanging, distributorChanging, blockChanging, onRoleChange, onPlanChange, onDistributorChange, onBlockToggle, isAdmin = true }) {
   const [startingTrial, setStartingTrial] = useState(false);
   const [trialDays, setTrialDays] = useState(3);
 
@@ -212,6 +226,12 @@ function RoleAndPlanSelect({ user, sessionUserId, distributors = [], roleChangin
           <span className="admin-role-row-label">Plan</span>
           {user.plan && user.plan !== 'free' ? <PlanBadge plan={user.plan} planExpiresAt={user.plan_expires_at} /> : <span style={{ fontSize: '.68rem', color: 'var(--muted)' }}>Free</span>}
         </div>
+        {user.is_blocked && (
+          <div className="admin-role-row">
+            <span className="admin-role-row-label">Status</span>
+            <BlockedBadge />
+          </div>
+        )}
       </div>
     );
   }
@@ -306,6 +326,31 @@ function RoleAndPlanSelect({ user, sessionUserId, distributors = [], roleChangin
             </option>
           ))}
         </select>
+      </div>
+
+      <div className="admin-role-row">
+        <span className="admin-role-row-label">Status</span>
+        <button
+          type="button"
+          disabled={blockChanging === user.id || user.id === sessionUserId || user.role === 'admin'}
+          title={
+            user.id === sessionUserId ? "Can't block your own account"
+              : user.role === 'admin' ? "Can't block an administrator account"
+              : undefined
+          }
+          onClick={() => onBlockToggle(user.id, !user.is_blocked)}
+          style={{
+            fontSize: '.65rem', fontWeight: 700, padding: '6px 12px', borderRadius: 7,
+            border: `1.5px solid ${user.is_blocked ? 'var(--border)' : '#ffcdd2'}`,
+            background: user.is_blocked ? 'var(--surface)' : '#ffebee',
+            color: user.is_blocked ? 'var(--text2)' : 'var(--neg)',
+            cursor: (user.id === sessionUserId || user.role === 'admin') ? 'not-allowed' : 'pointer',
+            opacity: (user.id === sessionUserId || user.role === 'admin') ? 0.5 : 1,
+            fontFamily: 'Raleway, sans-serif',
+          }}
+        >
+          {blockChanging === user.id ? '…' : user.is_blocked ? 'Unblock' : 'Block'}
+        </button>
       </div>
     </div>
   );
@@ -695,6 +740,7 @@ export default function UsersTab({ session }) {
   const [roleChanging, setRoleChanging] = useState('');
   const [planChanging, setPlanChanging] = useState('');
   const [distributorChanging, setDistributorChanging] = useState('');
+  const [blockChanging, setBlockChanging] = useState('');
   const [nameChanging, setNameChanging] = useState('');
   const [notifyMsg,    setNotifyMsg]    = useState({ id: '', type: '', text: '' });
   const [composePortfolio, setComposePortfolio] = useState(null); // the CAS upload being emailed about, or null when the modal is closed
@@ -831,6 +877,22 @@ export default function UsersTab({ session }) {
     finally { setDistributorChanging(''); }
   }
 
+  async function changeBlocked(userId, blocked) {
+    setBlockChanging(userId);
+    try {
+      const res = await fetch('/api/admin/users', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId, blocked }),
+      });
+      const d = await res.json();
+      if (!res.ok) throw new Error(d.error);
+      setUsers(prev => prev.map(u => u.id === userId ? { ...u, is_blocked: blocked } : u));
+      setSelectedUser(prev => prev && prev.id === userId ? { ...prev, is_blocked: blocked } : prev);
+    } catch (e) { alert(e.message); }
+    finally { setBlockChanging(''); }
+  }
+
   // Opens the compose modal for a given CAS upload -- the "Portfolio
   // ready" fixed template and the free-text "Custom message" mode share
   // this one modal (see ComposeModal); which API route gets called is
@@ -947,9 +1009,11 @@ export default function UsersTab({ session }) {
                   roleChanging={roleChanging}
                   planChanging={planChanging}
                   distributorChanging={distributorChanging}
+                  blockChanging={blockChanging}
                   onRoleChange={changeRole}
                   onPlanChange={changePlan}
                   onDistributorChange={changeDistributor}
+                  onBlockToggle={changeBlocked}
                   isAdmin={isAdmin}
                 />
                 <PortfolioList {...detailProps} />
@@ -998,6 +1062,7 @@ export default function UsersTab({ session }) {
                   <div className="admin-user-card-sub">{u.portfolio_count || 0} portfolio{u.portfolio_count === 1 ? '' : 's'} · active {u.last_active_at ? fmtDate(u.last_active_at) : 'never'}</div>
                 </div>
                 <RoleBadge role={u.role} />
+                {u.is_blocked && <BlockedBadge />}
               </button>
             ))}
             {!loading && (
@@ -1083,6 +1148,7 @@ export default function UsersTab({ session }) {
                     <td style={{ textAlign: 'center' }}>
                       <RoleBadge role={u.role} />
                       <PlanBadge plan={u.plan} planExpiresAt={u.plan_expires_at} />
+                      {u.is_blocked && <BlockedBadge />}
                     </td>
                     <td style={{ fontFamily: "'JetBrains Mono', monospace", textAlign: 'right' }}>
                       {u.portfolio_count || 0}
@@ -1156,9 +1222,11 @@ export default function UsersTab({ session }) {
                 roleChanging={roleChanging}
                 planChanging={planChanging}
                 distributorChanging={distributorChanging}
+                blockChanging={blockChanging}
                 onRoleChange={changeRole}
                 onPlanChange={changePlan}
                 onDistributorChange={changeDistributor}
+                onBlockToggle={changeBlocked}
                 isAdmin={isAdmin}
               />
               <PortfolioList {...detailProps} />

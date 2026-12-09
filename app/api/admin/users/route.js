@@ -31,6 +31,7 @@ export async function GET() {
         u.role,
         u.plan,
         u.plan_expires_at,
+        u.is_blocked,
         u.distributor_id,
         d.name AS distributor_name,
         u.created_at,
@@ -63,13 +64,15 @@ export async function GET() {
 
 /**
  * PATCH /api/admin/users
- * Body: { userId, role?, plan?, trialDays?, distributorId?, name? }
+ * Body: { userId, role?, plan?, trialDays?, distributorId?, name?, blocked? }
  * Updates a user's role, plan (trialDays required and must be an integer
- * 1-30 when plan === 'trial'), assigned distributor, and/or display name --
- * the last one exists mainly to correct names entered wrong when a user
- * was added manually (e.g. an admin typing a login password into the name
- * field by mistake), since nothing else in the app currently lets that be
- * fixed without a direct DB edit.
+ * 1-30 when plan === 'trial'), assigned distributor, display name, and/or
+ * blocked status. Display name exists mainly to correct names entered wrong
+ * when a user was added manually (e.g. an admin typing a login password
+ * into the name field by mistake), since nothing else in the app currently
+ * lets that be fixed without a direct DB edit. Blocking is enforced in
+ * auth.js's signIn/session callbacks -- see components/BlockedAccountGate.jsx
+ * for the on-site notice an already-signed-in user sees once blocked.
  */
 export async function PATCH(req) {
   try {
@@ -77,7 +80,7 @@ export async function PATCH(req) {
     if (!session?.user?.id)            return Response.json({ error: 'Unauthorised' }, { status: 401 });
     if (session.user.role !== 'admin') return Response.json({ error: 'Forbidden' },     { status: 403 });
 
-    const { userId, role, plan, trialDays, distributorId, name } = await req.json();
+    const { userId, role, plan, trialDays, distributorId, name, blocked } = await req.json();
     const VALID_ROLES = ['client', 'distributor', 'admin'];
     const VALID_PLANS = ['free', 'pro', 'pro_lifetime', 'lifetime', 'trial'];
 
@@ -135,8 +138,24 @@ export async function PATCH(req) {
       await pool.query('UPDATE users SET distributor_id = $1 WHERE id = $2', [targetDistributor, userId]);
     }
 
+    if (blocked !== undefined) {
+      if (typeof blocked !== 'boolean') {
+        return Response.json({ error: 'Invalid blocked value' }, { status: 400 });
+      }
+      if (blocked && userId === session.user.id) {
+        return Response.json({ error: 'Cannot block your own account' }, { status: 400 });
+      }
+      if (blocked) {
+        const { rows } = await pool.query('SELECT role FROM users WHERE id = $1', [userId]);
+        if (rows[0]?.role === 'admin') {
+          return Response.json({ error: 'Cannot block an administrator account' }, { status: 400 });
+        }
+      }
+      await pool.query('UPDATE users SET is_blocked = $1 WHERE id = $2', [blocked, userId]);
+    }
+
     return Response.json({
-      ok: true, userId, role, plan, distributorId, name,
+      ok: true, userId, role, plan, distributorId, name, blocked,
       planExpiresAt: plan !== undefined ? planExpiresAt : undefined,
     });
 

@@ -66,12 +66,23 @@ function LoginContent() {
   const searchParams = useSearchParams();
   const from         = sanitizeRedirectPath(searchParams.get('from'));
   const verify       = searchParams.get('verify') === '1';
+  const urlError     = searchParams.get('error');
+
+  // Shown both for the Google sign-in redirect (which lands back here with
+  // ?error=... per auth.js's `pages.error: '/login'`) and for the Resend
+  // email form below (same error codes, returned from auth.js's signIn
+  // callback as the query string of the redirect URL it hands back).
+  const ERROR_MESSAGES = {
+    DisposableEmail: 'Please use a permanent email address, not a temporary/disposable one.',
+    AccountBlocked:  'This account has been blocked. Please contact support to restore access.',
+    EmailSignin:     'Could not send the email. Please check the address and try again.',
+  };
 
   const [email,     setEmail]     = useState('');
-  const [emailStep, setEmailStep] = useState(verify ? 'sent' : 'idle');
+  const [emailStep, setEmailStep] = useState(verify ? 'sent' : urlError ? 'error' : 'idle');
   // 'idle' | 'sending' | 'sent' | 'error'
   const [sentTo,    setSentTo]    = useState('');
-  const [errMsg,    setErrMsg]    = useState('');
+  const [errMsg,    setErrMsg]    = useState(urlError ? (ERROR_MESSAGES[urlError] || `Error: ${urlError}`) : '');
 
   // Which button the user picked — controls the confirmation screen shown
   // after the email is sent. Both buttons trigger the exact same
@@ -107,9 +118,7 @@ function LoginContent() {
       const res = await signIn('resend', { email: trimmed, callbackUrl: from, redirect: false });
       if (res?.error) {
         setEmailStep('error');
-        setErrMsg(res.error === 'EmailSignin'
-          ? 'Could not send the email. Please check the address and try again.'
-          : `Error: ${res.error}`);
+        setErrMsg(ERROR_MESSAGES[res.error] || `Error: ${res.error}`);
       } else {
         setSentTo(trimmed);
         setEmailStep('sent');

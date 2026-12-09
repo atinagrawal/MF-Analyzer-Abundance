@@ -2,6 +2,7 @@ import './globals.css';
 import { SITE, SITE_NAME, THEME_COLOR } from '@/lib/metadata';
 import AuthProvider from '@/components/AuthProvider';
 import ProfileCompletionGate from '@/components/ProfileCompletionGate';
+import BlockedAccountGate from '@/components/BlockedAccountGate';
 import PostHogProvider from '@/components/PostHogProvider';
 import SiteChrome from '@/components/SiteChrome';
 
@@ -91,6 +92,7 @@ export default function RootLayout({ children }) {
         <AuthProvider>
           <PostHogProvider>
             <ProfileCompletionGate />
+            <BlockedAccountGate />
             {children}
           </PostHogProvider>
         </AuthProvider>

@@ -266,6 +266,13 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS family_name         TEXT;
 -- since sessions rows are just NextAuth's token store, not a usage log.
 ALTER TABLE users ADD COLUMN IF NOT EXISTS last_active_at      TIMESTAMPTZ;
 
+-- Admin-set block flag (e.g. a fake/spam signup). Checked at sign-in (both
+-- providers, in auth.js's signIn callback) and surfaced on the session so an
+-- already-signed-in user gets redirected to /account-blocked mid-session --
+-- see components/BlockedAccountGate.jsx. Set via app/api/admin/users
+-- (PATCH), admin-only, never settable on your own account or another admin's.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS is_blocked          BOOLEAN NOT NULL DEFAULT false;
+
 -- Dedup log for automated lifecycle emails (scripts/send_lifecycle_emails.mjs
 -- and auth.js's createUser welcome-email hook). UNIQUE(user_id, email_type)
 -- is the actual guard against double-sends -- both callers INSERT ... ON
