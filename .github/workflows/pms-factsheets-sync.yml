@@ -25,7 +25,7 @@ jobs:
           node-version: 24
 
       - name: Install deps
-        run: npm install aws4fetch cheerio --no-save
+        run: npm install aws4fetch cheerio pdf-parse --no-save
 
       - name: Run PMS Factsheets Sync
         env:

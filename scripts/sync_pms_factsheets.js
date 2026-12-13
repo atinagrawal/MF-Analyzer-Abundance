@@ -13,9 +13,10 @@
  * Alchemy Capital, Abakkus Investment Managers, Buoyant Capital, Dezerv,
  * Negen Capital, Motilal Oswal, Invesco Asset Management, InCred Asset
  * Management, Green Portfolio, Equitree Capital Advisors, Aditya Birla Sun Life,
- * and ValueQuest Investment Advisors. Every other PMS provider's detail page is
- * unaffected -- lib/pmsFactsheetsCache.js's matchProvider() simply returns no
- * match for anything not in this list, and the UI section doesn't render.
+ * ValueQuest Investment Advisors, and NJ Asset Management (NJ PMS). Every other
+ * PMS provider's detail page is unaffected -- lib/pmsFactsheetsCache.js's
+ * matchProvider() simply returns no match for anything not in this list,
+ * and the UI section doesn't render.
  *
  * Each provider has a genuinely different technical shape (verified, not
  * assumed):
@@ -119,7 +120,7 @@ async function fetchWithRetry(url, options = {}, retries = 2, delayMs = 800) {
       // Merge (not overwrite): a caller's own options.headers -- e.g. InCred's
       // WAF rejects any request with no Referer at all, verified live -- adds
       // to the default HEADERS rather than silently losing them.
-      const res = await fetch(url, { ...options, headers: { ...HEADERS, ...options.headers }, signal: AbortSignal.timeout(15000) });
+      const res = await fetch(url, { ...options, headers: { ...HEADERS, ...options.headers }, signal: AbortSignal.timeout(30000) });
       if ((res.status === 429 || res.status >= 500) && i < retries) {
         await sleep(delayMs * (i + 1));
         continue;
@@ -188,11 +189,34 @@ function extractPeriodFromFilename(urlOrFilename) {
   let match;
   let last = null;
   while ((match = re.exec(decoded)) !== null) last = match;
-  if (!last) return null;
-  const [, month, yearRaw] = last;
-  const year = yearRaw.length === 2 ? `20${yearRaw}` : yearRaw;
-  const idx = MONTH_FULL.findIndex((m) => m.toLowerCase().startsWith(month.toLowerCase().slice(0, 3)));
-  return `${idx >= 0 ? MONTH_FULL[idx] : month} ${year}`;
+  if (last) {
+    const [, month, yearRaw] = last;
+    const year = yearRaw.length === 2 ? `20${yearRaw}` : yearRaw;
+    const idx = MONTH_FULL.findIndex((m) => m.toLowerCase().startsWith(month.toLowerCase().slice(0, 3)));
+    return `${idx >= 0 ? MONTH_FULL[idx] : month} ${year}`;
+  }
+  // Support numeric YYYY-MM / YYYY_MM conventions (e.g. Stallion_Factsheet_2026-11.pdf)
+  const numericRe = /(?:^|[^0-9])(20\d{2})[-_](0[1-9]|1[0-2])(?!\d)/g;
+  let numMatch;
+  let numLast = null;
+  while ((numMatch = numericRe.exec(decoded)) !== null) numLast = numMatch;
+  if (numLast) {
+    const [, year, monthNum] = numLast;
+    const monthFull = MONTH_FULL[parseInt(monthNum, 10) - 1];
+    if (monthFull) return `${monthFull} ${year}`;
+  }
+  return null;
+}
+
+function periodRank(period) {
+  if (!period || typeof period !== 'string') return -1;
+  const parts = period.trim().split(/\s+/);
+  if (parts.length < 2) return -1;
+  const mon = parts[0].toLowerCase().slice(0, 3);
+  const year = parseInt(parts[1], 10);
+  const monIdx = MONTH_FULL.findIndex((m) => m.toLowerCase().startsWith(mon));
+  if (monIdx < 0 || !Number.isFinite(year)) return -1;
+  return year * 12 + monIdx;
 }
 
 // ── Carnelian: WordPress Media Library REST API ─────────────────────────────
@@ -291,42 +315,111 @@ async function fetchCarnelian() {
 // We probe recent months (current down to 3 months back) trying standard
 // abbreviation variations ('Sept', 'Sep', 'September', etc.) and pick the
 // latest real PDF available.
-async function urlExists(url, headers) {
+// ── Stallion: dynamic monthly factsheet + presentation + static note ─────
+// Previously Stallion used "Stallion_Factsheet_<Month>_<YY>.pdf" (e.g.
+// Sept_26) and now publishes "Stallion_Factsheet_<YYYY>-<MM>.pdf" &
+// "Stallion_Presentation_<YYYY>-<MM>.pdf" linked directly on /pms. We scrape
+// /pms first so live convention changes are picked up automatically, then
+// fall back to probing candidate YYYY-MM and <Mon>_<YY> URLs newest-first.
+async function headUrlMeta(url, headers) {
   try {
     const res = await fetchWithRetry(url, { method: 'HEAD', headers }, 1, 800);
-    if (!res.ok) return false;
+    if (!res.ok) return { ok: false, lastModified: null };
     const ct = res.headers.get('content-type') || '';
     if (url.toLowerCase().endsWith('.pdf') && ct && !ct.includes('application/pdf')) {
-      return false;
+      return { ok: false, lastModified: null };
     }
-    return true;
+    const lastModified = res.headers.get('last-modified') || res.headers.get('etag') || null;
+    return { ok: true, lastModified };
   } catch {
-    return false;
+    return { ok: false, lastModified: null };
   }
+}
+
+async function urlExists(url, headers) {
+  return (await headUrlMeta(url, headers)).ok;
+}
+
+function parseStallionDocsFromHtml(html) {
+  const $ = cheerio.load(html || '');
+  let bestFactsheet = null;
+  let bestFactsheetRank = -1;
+  let bestPresentation = null;
+  let bestPresentationRank = -1;
+
+  $('a[href*=".pdf"]').each((_, el) => {
+    const rawHref = ($(el).attr('href') || '').trim();
+    if (!rawHref) return;
+    let url;
+    try {
+      url = new URL(rawHref, 'https://www.stallionasset.com').href;
+    } catch {
+      return;
+    }
+    if (/Stallion_Factsheet_/i.test(url)) {
+      const period = extractPeriodFromFilename(url);
+      const rank = periodRank(period);
+      if (!bestFactsheet || rank > bestFactsheetRank) {
+        bestFactsheet = { url, period };
+        bestFactsheetRank = rank;
+      }
+    } else if (/Stallion_Presentation_|Stallion_Asset_PMS_Presentation_/i.test(url)) {
+      const period = extractPeriodFromFilename(url);
+      const rank = periodRank(period);
+      if (!bestPresentation || rank > bestPresentationRank) {
+        bestPresentation = { url, period };
+        bestPresentationRank = rank;
+      }
+    }
+  });
+
+  return { factsheet: bestFactsheet, presentation: bestPresentation };
 }
 
 async function fetchStallion() {
   const documents = [];
 
-  // 1. Discover latest monthly performance factsheet
+  // 1. Try discovering directly from https://www.stallionasset.com/pms
+  let scraped = { factsheet: null, presentation: null };
+  try {
+    const pageRes = await fetchWithRetry('https://www.stallionasset.com/pms');
+    if (pageRes.ok) {
+      scraped = parseStallionDocsFromHtml(await pageRes.text());
+    }
+  } catch (err) {
+    console.warn(`[PMS Factsheets] Stallion /pms scrape failed: ${err.message}`);
+  }
+
+  let latestFactsheetUrl = scraped.factsheet?.url || null;
+  let latestFactsheetPeriod = scraped.factsheet?.period || null;
+  if (latestFactsheetUrl && !(await urlExists(latestFactsheetUrl))) {
+    latestFactsheetUrl = null;
+    latestFactsheetPeriod = null;
+  }
+
+  // 2. Probe candidate months (both YYYY-MM and <Mon>_<YY>) newest-first if scrape missed
   const now = new Date();
-  let latestFactsheetUrl = null;
-  let latestFactsheetPeriod = null;
+  if (!latestFactsheetUrl) {
+    monthLoop: for (let back = 0; back < 4; back++) {
+      const d = new Date(now.getFullYear(), now.getMonth() - back, 1);
+      const year = d.getFullYear();
+      const yy = String(year).slice(-2);
+      const mm = String(d.getMonth() + 1).padStart(2, '0');
+      const mIdx = d.getMonth();
+      const monthFull = MONTH_FULL[mIdx];
+      const monthShort = monthFull.slice(0, 3);
+      const tokens = mIdx === 8 ? ['Sept', 'Sep', 'September'] : [monthShort, monthFull];
 
-  monthLoop: for (let back = 0; back < 4; back++) {
-    const d = new Date(now.getFullYear(), now.getMonth() - back, 1);
-    const yy = String(d.getFullYear()).slice(-2);
-    const mIdx = d.getMonth();
-    const monthFull = MONTH_FULL[mIdx];
-    const monthShort = monthFull.slice(0, 3);
-    const tokens = mIdx === 8 ? ['Sept', 'Sep', 'September'] : [monthShort, monthFull];
-
-    for (const token of tokens) {
-      const candidateUrl = `https://www.stallionasset.com/regulatory/Stallion_Factsheet_${token}_${yy}.pdf`;
-      if (await urlExists(candidateUrl)) {
-        latestFactsheetUrl = candidateUrl;
-        latestFactsheetPeriod = `${monthFull} ${d.getFullYear()}`;
-        break monthLoop;
+      const candidates = [
+        `https://www.stallionasset.com/regulatory/Stallion_Factsheet_${year}-${mm}.pdf`,
+        ...tokens.map((token) => `https://www.stallionasset.com/regulatory/Stallion_Factsheet_${token}_${yy}.pdf`),
+      ];
+      for (const candidateUrl of candidates) {
+        if (await urlExists(candidateUrl)) {
+          latestFactsheetUrl = candidateUrl;
+          latestFactsheetPeriod = `${monthFull} ${year}`;
+          break monthLoop;
+        }
       }
     }
   }
@@ -351,16 +444,39 @@ async function fetchStallion() {
     console.warn('[PMS Factsheets] Stallion: could not locate monthly performance factsheet PDF.');
   }
 
-  // 2. Additional static documents (Strategy Note & Presentation)
-  const staticCandidates = [
-    { strategyName: 'Core Fund', docType: 'factsheet', title: 'Strategy Factsheet Note', url: 'https://www.stallionasset.com/regulatory/Stallion_Asset_Factsheet_Freelanced_12.pdf' },
-    { strategyName: 'Core Fund', docType: 'presentation', title: 'Investor Presentation', url: 'https://www.stallionasset.com/regulatory/Stallion_Asset_PMS_Presentation_131.pdf' },
-  ];
+  // 3. Static Strategy Note & Presentation (prefer scraped dated presentation when available)
+  const noteUrl = 'https://www.stallionasset.com/regulatory/Stallion_Asset_Factsheet_Freelanced_12.pdf';
+  const noteMeta = await headUrlMeta(noteUrl);
+  if (noteMeta.ok) {
+    documents.push({
+      strategyName: 'Core Fund',
+      docType: 'factsheet',
+      title: 'Strategy Factsheet Note',
+      period: null,
+      url: noteUrl,
+      ...(noteMeta.lastModified ? { lastModified: noteMeta.lastModified } : {}),
+    });
+  }
 
-  for (const c of staticCandidates) {
-    if (await urlExists(c.url)) {
-      documents.push({ ...c, period: null });
+  let presUrl = scraped.presentation?.url || null;
+  let presPeriod = scraped.presentation?.period || null;
+  if (!presUrl || !(await urlExists(presUrl))) {
+    const fallbackPres = 'https://www.stallionasset.com/regulatory/Stallion_Asset_PMS_Presentation_131.pdf';
+    if (await urlExists(fallbackPres)) {
+      presUrl = fallbackPres;
+      presPeriod = null;
+    } else {
+      presUrl = null;
     }
+  }
+  if (presUrl) {
+    documents.push({
+      strategyName: 'Core Fund',
+      docType: 'presentation',
+      title: presPeriod ? `Investor Presentation – ${presPeriod}` : 'Investor Presentation',
+      period: presPeriod,
+      url: presUrl,
+    });
   }
 
   return documents;
@@ -783,8 +899,16 @@ const ABAKKUS_CANDIDATES = [
 async function fetchAbakkus() {
   const documents = [];
   for (const c of ABAKKUS_CANDIDATES) {
-    if (await urlExists(c.url)) {
-      documents.push({ strategyName: c.strategyName, docType: c.docType, period: null, title: c.strategyName, url: c.url });
+    const meta = await headUrlMeta(c.url);
+    if (meta.ok) {
+      documents.push({
+        strategyName: c.strategyName,
+        docType: c.docType,
+        period: null,
+        title: c.strategyName,
+        url: c.url,
+        ...(meta.lastModified ? { lastModified: meta.lastModified } : {}),
+      });
     } else {
       console.warn(`[PMS Factsheets] Abakkus ${c.strategyName} (${c.docType}): URL no longer resolves, dropping.`);
     }
@@ -898,11 +1022,19 @@ async function fetchDezerv() {
       console.warn(`[PMS Factsheets] Dezerv ${d.strategyName}: no PDF link on ${d.deck}`);
       continue;
     }
-    if (!(await urlExists(url))) {
+    const meta = await headUrlMeta(url);
+    if (!meta.ok) {
       console.warn(`[PMS Factsheets] Dezerv ${d.strategyName}: PDF does not resolve (${url}), dropping.`);
       continue;
     }
-    documents.push({ strategyName: d.strategyName, docType: 'factsheet', period: null, title: d.strategyName, url });
+    documents.push({
+      strategyName: d.strategyName,
+      docType: 'factsheet',
+      period: null,
+      title: d.strategyName,
+      url,
+      ...(meta.lastModified ? { lastModified: meta.lastModified } : {}),
+    });
   }
   return documents;
 }
@@ -1167,6 +1299,41 @@ const GREEN_PORTFOLIO_STRATEGIES = [
 ];
 const GREEN_PORTFOLIO_BOILERPLATE = ['terms-of-services', 'privacy-policy', 'cookies-policies'];
 
+// Each strategy page carries shared navbar PDFs (e.g. an older August PMS
+// pitchbook / performance summary) AND the strategy's own latest deck link
+// ("Download Prospectus" on admin.greenportfolio.co). Selecting the newest
+// period first (breaking ties in favour of strategy-specific/prospectus links)
+// prevents older nav links from shadowing newly published strategy decks.
+function parseGreenPortfolioBestPdf(html) {
+  const $ = cheerio.load(html || '');
+  let best = null;
+
+  $('a[href$=".pdf" i]').each((_, el) => {
+    const rawHref = $(el).attr('href');
+    if (!rawHref || GREEN_PORTFOLIO_BOILERPLATE.some((b) => rawHref.toLowerCase().includes(b))) return;
+    let url;
+    try {
+      url = new URL(rawHref, 'https://greenportfolio.co').href;
+    } catch {
+      return;
+    }
+    const linkText = $(el).text().replace(/\s+/g, ' ').trim();
+    const period = extractPeriodFromFilename(url);
+    const rank = periodRank(period);
+    const priority =
+      /prospectus/i.test(linkText) || /admin\.greenportfolio\.co/i.test(url)
+        ? 3
+        : /performance_summary/i.test(url)
+          ? 1
+          : 2;
+    if (!best || rank > best.rank || (rank === best.rank && priority > best.priority)) {
+      best = { url, period, rank, priority };
+    }
+  });
+
+  return best ? { url: best.url, period: best.period } : null;
+}
+
 async function fetchGreenPortfolio() {
   const documents = [];
   for (const s of GREEN_PORTFOLIO_STRATEGIES) {
@@ -1175,20 +1342,18 @@ async function fetchGreenPortfolio() {
       console.warn(`[PMS Factsheets] Green Portfolio ${s.strategyName}: HTTP ${res.status}`);
       continue;
     }
-    const $ = cheerio.load(await res.text());
-    let url = null;
-    $('a[href$=".pdf" i]').each((_, el) => {
-      const href = $(el).attr('href');
-      if (!href || GREEN_PORTFOLIO_BOILERPLATE.some((b) => href.toLowerCase().includes(b))) return;
-      url = new URL(href, 'https://greenportfolio.co').href;
-      return false;
-    });
-    if (!url) {
+    const picked = parseGreenPortfolioBestPdf(await res.text());
+    if (!picked) {
       console.warn(`[PMS Factsheets] Green Portfolio ${s.strategyName}: no factsheet link found`);
       continue;
     }
-    const period = extractPeriodFromFilename(url);
-    documents.push({ strategyName: s.strategyName, docType: 'factsheet', period, title: `${s.strategyName}${period ? ' – ' + period : ''}`, url });
+    documents.push({
+      strategyName: s.strategyName,
+      docType: 'factsheet',
+      period: picked.period,
+      title: `${s.strategyName}${picked.period ? ' – ' + picked.period : ''}`,
+      url: picked.url,
+    });
   }
   return documents;
 }
@@ -1350,6 +1515,7 @@ async function fetchValueQuest() {
         continue;
       }
       let period = null;
+      const lastModified = res.headers.get('last-modified') || res.headers.get('etag') || null;
       if (pdf) {
         try {
           const buf = Buffer.from(await res.arrayBuffer());
@@ -1366,10 +1532,142 @@ async function fetchValueQuest() {
         title: `${s.properName}${period ? ' – ' + period : ''}`,
         url: s.url,
         properName: s.properName,
+        ...(lastModified ? { lastModified } : {}),
       });
     } catch (err) {
       console.warn(`[PMS Factsheets] ValueQuest ${s.strategyName}: fetch failed -- ${err.message}`);
     }
+  }
+  return documents;
+}
+
+// ── NJ Asset Management Private Limited (NJ PMS): 6 active strategies ──────
+// Verified live on https://www.njpms.in/ (SPA bundle lists Downloads &
+// strategy pages pointing at three monthly-refreshed product presentations
+// under /assets/downloads/). Bluechip and Multicap publish full portfolio
+// disclosures (market-cap split, macroeconomic sector exposure, active
+// share, ROE, Debt/Equity, TWRR returns & fees). Freedom ETF, Freedom,
+// Balanced Advantage, and Liquid share one combined presentation PDF; only
+// equity strategies carry `docType: 'factsheet'` (Balanced Advantage [Hybrid]
+// and Liquid [Debt] stay `'presentation'` so equity-only compute_preferred_pms
+// does not emit unresolved-IAID warnings while still surfacing download links
+// on /pms/[id] and /pms-provider/njpms).
+// Freedom ETF Portfolio MUST stay ahead of Freedom Portfolio because both share
+// "freedom" and lib/pmsFactsheetsCache.js keeps the first tie-winner.
+const NJ_PMS_STRATEGIES = [
+  {
+    strategyName: 'Bluechip Portfolio',
+    properName: 'NJ Bluechip Portfolio',
+    docType: 'factsheet',
+    url: 'https://www.njpms.in/assets/downloads/bluechip-portfolio-product-presentation.pdf',
+  },
+  {
+    strategyName: 'Multicap Portfolio',
+    properName: 'NJ Multicap Portfolio',
+    docType: 'factsheet',
+    url: 'https://www.njpms.in/assets/downloads/multicap-portfolio-product-presentation.pdf',
+  },
+  {
+    strategyName: 'Freedom ETF Portfolio',
+    properName: 'NJ Freedom ETF Portfolio',
+    docType: 'factsheet',
+    url: 'https://www.njpms.in/assets/downloads/nj-pms-product-presentation-excluding-bluechip-and-multicap.pdf',
+  },
+  {
+    strategyName: 'Freedom Portfolio',
+    properName: 'NJ Freedom Portfolio',
+    docType: 'factsheet',
+    url: 'https://www.njpms.in/assets/downloads/nj-pms-product-presentation-excluding-bluechip-and-multicap.pdf',
+  },
+  {
+    strategyName: 'Balanced Advantage Portfolio',
+    properName: 'NJ Balanced Advantage Portfolio',
+    docType: 'presentation',
+    url: 'https://www.njpms.in/assets/downloads/nj-pms-product-presentation-excluding-bluechip-and-multicap.pdf',
+  },
+  {
+    strategyName: 'Liquid Portfolio',
+    properName: 'NJ Liquid Portfolio',
+    docType: 'presentation',
+    url: 'https://www.njpms.in/assets/downloads/nj-pms-product-presentation-excluding-bluechip-and-multicap.pdf',
+  },
+];
+
+function parseNJPmsPeriod(text) {
+  if (!text || typeof text !== 'string') return null;
+  const monthNames = MONTH_FULL.map((m) => m.toLowerCase());
+  const normalizeMonth = (raw) => {
+    const idx = monthNames.findIndex((m) => m.startsWith(raw.toLowerCase().slice(0, 3)));
+    return idx >= 0 ? MONTH_FULL[idx] : null;
+  };
+  const m = /(?:Portfolio\s+holdings|Returns)\s+as\s+on\s+\d{1,2}(?:st|nd|rd|th)?\s+([A-Za-z]+),?\s+(\d{4})/i.exec(text);
+  if (m) {
+    const mon = normalizeMonth(m[1]);
+    if (mon) return `${mon} ${m[2]}`;
+  }
+  const m2 = /\bAs\s+on\s+(?:\d{1,2}(?:st|nd|rd|th)?\s+)?([A-Za-z]+),?\s+(\d{4})/i.exec(text);
+  if (m2) {
+    const mon = normalizeMonth(m2[1]);
+    if (mon) return `${mon} ${m2[2]}`;
+  }
+  return null;
+}
+
+async function fetchNJPms() {
+  let pdf = null;
+  try {
+    pdf = require('pdf-parse');
+  } catch {
+    // pdf-parse optional fallback
+  }
+
+  const metaByUrl = new Map();
+  for (const s of NJ_PMS_STRATEGIES) {
+    if (metaByUrl.has(s.url)) continue;
+    try {
+      const res = await fetchWithRetry(s.url, { headers: { Referer: 'https://www.njpms.in/' } });
+      if (!res.ok) {
+        console.warn(`[PMS Factsheets] NJ PMS (${s.url}): HTTP ${res.status}`);
+        metaByUrl.set(s.url, { ok: false, period: null, lastModified: null });
+        continue;
+      }
+      const ct = res.headers.get('content-type') || '';
+      if (ct && !ct.includes('pdf')) {
+        console.warn(`[PMS Factsheets] NJ PMS (${s.url}): unexpected content-type ${ct}`);
+        metaByUrl.set(s.url, { ok: false, period: null, lastModified: null });
+        continue;
+      }
+      const lastModified = res.headers.get('last-modified') || res.headers.get('etag') || null;
+      let period = null;
+      if (pdf) {
+        try {
+          const buf = Buffer.from(await res.arrayBuffer());
+          const parsed = await pdf(buf);
+          period = parseNJPmsPeriod(parsed.text);
+        } catch (err) {
+          console.warn(`[PMS Factsheets] NJ PMS: failed to parse period from ${s.url}: ${err.message}`);
+        }
+      }
+      metaByUrl.set(s.url, { ok: true, period, lastModified });
+    } catch (err) {
+      console.warn(`[PMS Factsheets] NJ PMS (${s.url}): fetch failed -- ${err.message}`);
+      metaByUrl.set(s.url, { ok: false, period: null, lastModified: null });
+    }
+  }
+
+  const documents = [];
+  for (const s of NJ_PMS_STRATEGIES) {
+    const meta = metaByUrl.get(s.url);
+    if (!meta?.ok) continue;
+    documents.push({
+      strategyName: s.strategyName,
+      docType: s.docType,
+      period: meta.period,
+      title: `${s.properName}${meta.period ? ' – ' + meta.period : ''}`,
+      url: s.url,
+      properName: s.properName,
+      ...(meta.lastModified ? { lastModified: meta.lastModified } : {}),
+    });
   }
   return documents;
 }
@@ -1392,8 +1690,20 @@ async function fetchValueQuest() {
 // already retired for new callers within the same development session --
 // the "-latest" alias exists specifically so this script doesn't need a
 // model-name update every time Google rotates versions.
-const GEMINI_MODEL = 'gemini-flash-latest';
+// Cascade fast, vision-capable Flash models in preference order. Previously
+// using only `gemini-flash-latest` caused frequent 60s timeouts AND left later
+// providers stranded when that single model's 20/day free-tier cap hit; each
+// model family carries its own quota bucket, so rotating automatically on
+// 429 PerDay / 404 / persistent 503 keeps monthly syncs completing cleanly.
+const GEMINI_MODELS = [
+  'gemini-3-flash-preview',
+  'gemini-3.5-flash-lite',
+  'gemini-3.1-flash-lite',
+  'gemini-flash-lite-latest',
+  'gemini-flash-latest',
+];
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
+const exhaustedModels = new Set();
 
 const EXTRACTION_SCHEMA_PROMPT = `Extract structured data from this PMS strategy factsheet PDF. Return ONLY valid JSON matching this exact shape, no markdown fences, no commentary:
 {
@@ -1422,44 +1732,77 @@ const EXTRACTION_SCHEMA_PROMPT = `Extract structured data from this PMS strategy
   "portfolioChanges": {"newEntrants": [string], "exits": [string]}
 }
 Beta/Correlation/Alpha/Tracking Error/Up capture Ratio/Down capture Ratio are relative-to-benchmark metrics -- they normally have only a "strategy" value; leave "benchmark" null for these unless the document genuinely shows a benchmark-side figure for them too.
+netDebtEquity must be a decimal ratio (x), NOT a percentage -- if the document states Debt-to-Equity as a percentage (e.g. "9.13%" or "77.46%"), divide by 100 and return 0.09 and 0.77.
+For asOfDate, use the exact 4-digit year printed on the factsheet/holdings/returns tables (e.g. 2026 if it states November 2026); never downgrade 2025/2026 dates to an earlier year.
 If a field genuinely is not present in the document, use null (for objects/numbers/strings) or an empty array -- never invent a value.`;
 
-// A 429 whose quotaId contains "PerDay" is a hard daily cap, not a
-// transient rate limit -- verified live during development against the
-// free tier's real 20-requests/day ceiling for this model. Retrying that
-// within the same run cannot succeed (the quota doesn't reset for hours),
-// so it's surfaced as a distinct, non-retryable signal the caller can
-// use to stop attempting further documents in this run entirely, rather
-// than burning the rest of the run on calls that are certain to fail the
-// same way.
+// A 429 whose quotaId contains "PerDay" or a 404 (retired model) is non-retryable
+// on that specific model, so we record it in exhaustedModels and rotate to the
+// next model in GEMINI_MODELS. DailyQuotaExhaustedError is raised only once every
+// candidate model is exhausted/retired.
 class DailyQuotaExhaustedError extends Error {}
 
-async function callGeminiWithRetry(base64Pdf, promptText = EXTRACTION_SCHEMA_PROMPT, retries = 3, delayMs = 4000) {
-  for (let i = 0; i <= retries; i++) {
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${GEMINI_API_KEY}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: AbortSignal.timeout(60000),
-        body: JSON.stringify({
-          contents: [{ parts: [{ inline_data: { mime_type: 'application/pdf', data: base64Pdf } }, { text: promptText }] }],
-          generationConfig: { responseMimeType: 'application/json' },
-        }),
-      }
-    );
-    if (res.ok) return res.json();
-
-    const body = await res.text().catch(() => '');
-    if (res.status === 429 && /PerDay/i.test(body)) {
-      throw new DailyQuotaExhaustedError(`Gemini free-tier daily request quota exhausted: ${body.slice(0, 300)}`);
-    }
-    const retryable = res.status === 429 || res.status === 503;
-    if (!retryable || i >= retries) {
-      throw new Error(`Gemini HTTP ${res.status}: ${body.slice(0, 300)}`);
-    }
-    await sleep(delayMs * (i + 1));
+function withExtractionContext(basePrompt, meta) {
+  if (!meta) return basePrompt;
+  const lines = [];
+  if (meta.targetStrategyName) {
+    lines.push(`If this PDF covers multiple strategies or funds, extract data ONLY for "${meta.targetStrategyName}". Return a single JSON object matching the exact schema above (never an array).`);
   }
+  if (meta.expectedPeriod) {
+    lines.push(`Document period metadata from source: "${meta.expectedPeriod}". Confirm exact asOfDate from the document text.`);
+  }
+  return lines.length > 0 ? `${basePrompt}\n${lines.join('\n')}` : basePrompt;
+}
+
+async function callGeminiWithRetry(base64Pdf, promptText = EXTRACTION_SCHEMA_PROMPT, retries = 2, delayMs = 3000) {
+  let lastErr = null;
+  for (const model of GEMINI_MODELS) {
+    if (exhaustedModels.has(model)) continue;
+    for (let i = 0; i <= retries; i++) {
+      try {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${GEMINI_API_KEY}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal: AbortSignal.timeout(120000),
+            body: JSON.stringify({
+              contents: [{ parts: [{ inline_data: { mime_type: 'application/pdf', data: base64Pdf } }, { text: promptText }] }],
+              generationConfig: { responseMimeType: 'application/json' },
+            }),
+          }
+        );
+        if (res.ok) return res.json();
+
+        const body = await res.text().catch(() => '');
+        if ((res.status === 429 && /PerDay/i.test(body)) || res.status === 404) {
+          console.warn(`[PMS Factsheets] Model ${model} unavailable (${res.status}), rotating to next model.`);
+          exhaustedModels.add(model);
+          lastErr = new Error(`Gemini HTTP ${res.status} (${model}): ${body.slice(0, 200)}`);
+          break;
+        }
+        const retryable = res.status === 429 || res.status === 503;
+        lastErr = new Error(`Gemini HTTP ${res.status} (${model}): ${body.slice(0, 200)}`);
+        if (!retryable || i >= retries) {
+          console.warn(`[PMS Factsheets] ${lastErr.message}; rotating to next model.`);
+          break;
+        }
+        await sleep(delayMs * (i + 1));
+      } catch (err) {
+        lastErr = err;
+        if (i >= retries) {
+          console.warn(`[PMS Factsheets] Model ${model} failed (${err.message}), rotating to next model.`);
+          break;
+        }
+        await sleep(delayMs * (i + 1));
+      }
+    }
+  }
+
+  if (GEMINI_MODELS.every((m) => exhaustedModels.has(m))) {
+    throw new DailyQuotaExhaustedError('All configured Gemini models hit daily quota or are unavailable.');
+  }
+  throw lastErr || new Error('Gemini extraction failed across all models');
 }
 
 // A number that's finite and within a sane range for a percentage-shaped
@@ -1620,11 +1963,12 @@ async function fetchPdfBuffer(pdfUrl) {
   throw new Error(`Failed to download PDF bytes for ${pdfUrl}`);
 }
 
-async function extractFactsheetData(pdfUrl) {
+async function extractFactsheetData(pdfUrl, meta = null) {
   const buf = await fetchPdfBuffer(pdfUrl);
   const base64 = buf.toString('base64');
 
-  const json = await callGeminiWithRetry(base64);
+  const prompt = withExtractionContext(EXTRACTION_SCHEMA_PROMPT, meta);
+  const json = await callGeminiWithRetry(base64, prompt);
   const text = json?.candidates?.[0]?.content?.parts?.[0]?.text;
   if (!text) throw new Error('Gemini returned no content');
 
@@ -1637,7 +1981,12 @@ async function extractFactsheetData(pdfUrl) {
 
   const cleaned = validateAndCleanExtraction(raw);
   if (!cleaned) throw new Error('Extraction produced no usable fields after validation');
-  return { ...cleaned, extractedAt: new Date().toISOString(), extractedForUrl: pdfUrl };
+  return {
+    ...cleaned,
+    extractedAt: new Date().toISOString(),
+    extractedForUrl: pdfUrl,
+    ...(meta?.lastModified ? { extractedLastModified: meta.lastModified } : {}),
+  };
 }
 
 // Same schema as EXTRACTION_SCHEMA_PROMPT, but for a PDF that covers
@@ -1678,6 +2027,8 @@ function buildMultiStrategySchemaPrompt(strategyNames) {
   ]
 }
 Beta/Correlation/Alpha/Tracking Error/Up capture Ratio/Down capture Ratio are relative-to-benchmark metrics -- they normally have only a "strategy" value; leave "benchmark" null for these unless the document genuinely shows a benchmark-side figure for them too.
+netDebtEquity must be a decimal ratio (x), NOT a percentage -- if a document reports Debt-to-Equity as a percentage (e.g. "9.13%" or "77.46%"), divide by 100 and return 0.09 and 0.77.
+For asOfDate, use the exact 4-digit year printed on the factsheet/holdings/returns tables (e.g. 2026 if it states November 2026); never downgrade 2025/2026 dates to an earlier year.
 Return exactly one entry per strategy name listed above, using that exact strategyName string. If a field genuinely is not present for a given strategy, use null (for objects/numbers/strings) or an empty array -- never invent a value.`;
 }
 
@@ -1687,11 +2038,12 @@ Return exactly one entry per strategy name listed above, using that exact strate
 // name, or nothing survived validateAndCleanExtraction) simply isn't a
 // key in the returned Map; the caller falls back to that strategy's
 // previous extraction, same as any other failure in this pipeline.
-async function extractMultiStrategyFactsheetData(pdfUrl, strategyNames) {
+async function extractMultiStrategyFactsheetData(pdfUrl, strategyNames, meta = null) {
   const buf = await fetchPdfBuffer(pdfUrl);
   const base64 = buf.toString('base64');
 
-  const json = await callGeminiWithRetry(base64, buildMultiStrategySchemaPrompt(strategyNames));
+  const prompt = withExtractionContext(buildMultiStrategySchemaPrompt(strategyNames), { expectedPeriod: meta?.expectedPeriod });
+  const json = await callGeminiWithRetry(base64, prompt);
   const text = json?.candidates?.[0]?.content?.parts?.[0]?.text;
   if (!text) throw new Error('Gemini returned no content');
 
@@ -1707,7 +2059,14 @@ async function extractMultiStrategyFactsheetData(pdfUrl, strategyNames) {
     for (const entry of raw.strategies) {
       if (!entry || typeof entry.strategyName !== 'string') continue;
       const cleaned = validateAndCleanExtraction(entry);
-      if (cleaned) result.set(entry.strategyName, { ...cleaned, extractedAt: new Date().toISOString(), extractedForUrl: pdfUrl });
+      if (cleaned) {
+        result.set(entry.strategyName, {
+          ...cleaned,
+          extractedAt: new Date().toISOString(),
+          extractedForUrl: pdfUrl,
+          ...(meta?.lastModified ? { extractedLastModified: meta.lastModified } : {}),
+        });
+      }
     }
   }
   if (result.size === 0) throw new Error('Multi-strategy extraction produced no usable fields for any strategy');
@@ -1775,7 +2134,11 @@ async function enrichWithExtraction(documents, previousDocs, quotaState) {
     // too, since the URL never changes again until the next month's PDF.
     const allCached = group.every((doc) => {
       const prev = prevFor(doc);
-      return prev && prev.url === doc.url && prev.extracted?.extractedForUrl === doc.url;
+      if (!prev || prev.url !== doc.url || prev.extracted?.extractedForUrl !== doc.url) return false;
+      if (doc.period && prev.period && prev.period !== doc.period) return false;
+      if (doc.lastModified && prev.extracted?.extractedLastModified && prev.extracted.extractedLastModified !== doc.lastModified) return false;
+      if (doc.lastModified && !prev.extracted?.extractedLastModified) return false;
+      return true;
     });
     if (allCached) {
       for (const doc of group) doc.extracted = prevFor(doc).extracted;
@@ -1791,11 +2154,15 @@ async function enrichWithExtraction(documents, previousDocs, quotaState) {
     }
 
     try {
+      const extractMeta = {
+        expectedPeriod: group[0].period || null,
+        lastModified: group[0].lastModified || null,
+      };
       if (group.length === 1) {
-        group[0].extracted = await extractFactsheetData(group[0].url);
+        group[0].extracted = await extractFactsheetData(group[0].url, { ...extractMeta, targetStrategyName: group[0].strategyName });
         console.log(`[PMS Factsheets] Extracted: ${group[0].strategyName} (${group[0].period || 'undated'})`);
       } else {
-        const byStrategy = await extractMultiStrategyFactsheetData(group[0].url, group.map((d) => d.strategyName));
+        const byStrategy = await extractMultiStrategyFactsheetData(group[0].url, group.map((d) => d.strategyName), extractMeta);
         for (const doc of group) {
           const cleaned = byStrategy.get(doc.strategyName);
           if (cleaned) {
@@ -1853,6 +2220,7 @@ const PROVIDERS = [
   { key: 'equitree', displayName: 'Equitree Capital Advisors', matchFragments: ['equitree'], fetch: fetchEquitree },
   { key: 'adityabirla', displayName: 'Aditya Birla Sun Life AMC Limited', matchFragments: ['aditya birla'], fetch: fetchAdityaBirla },
   { key: 'valuequest', displayName: 'ValueQuest Investment Advisors', matchFragments: ['valuequest'], fetch: fetchValueQuest },
+  { key: 'njpms', displayName: 'NJ Asset Management Private Limited', matchFragments: ['nj asset'], fetch: fetchNJPms },
 ];
 
 async function run() {
@@ -2217,6 +2585,32 @@ function selfTest() {
   assert.strictEqual(parseValueQuestPeriod('Random text without factsheet date'), null);
   assert.strictEqual(parseValueQuestPeriod(null), null);
 
+  // Numeric YYYY-MM period parsing (e.g. Stallion's 2026-11 convention) + HTML scraping
+  assert.strictEqual(extractPeriodFromFilename('Stallion_Factsheet_2026-11.pdf'), 'November 2026');
+  assert.strictEqual(extractPeriodFromFilename('Stallion_Presentation_2026-11.pdf'), 'November 2026');
+  const stallionParsed = parseStallionDocsFromHtml(`
+    <a href="/regulatory/Stallion_Factsheet_Sept_26.pdf">Old</a>
+    <a href="/regulatory/Stallion_Factsheet_2026-11.pdf">Latest Factsheet</a>
+    <a href="/regulatory/Stallion_Presentation_2026-11.pdf">Presentation</a>
+  `);
+  assert.strictEqual(stallionParsed.factsheet.url, 'https://www.stallionasset.com/regulatory/Stallion_Factsheet_2026-11.pdf');
+  assert.strictEqual(stallionParsed.factsheet.period, 'November 2026');
+  assert.strictEqual(stallionParsed.presentation.url, 'https://www.stallionasset.com/regulatory/Stallion_Presentation_2026-11.pdf');
+
+  // parseGreenPortfolioBestPdf: newest period wins over earlier nav link
+  const gpBest = parseGreenPortfolioBestPdf(`
+    <a href="/getFile/6778PMS_deck_August_26.pdf">PMS Pitchbook</a>
+    <a href="/getFile/8238GP_Performance_Summary_Aug-26.pdf">Performance Snapshot</a>
+    <a href="https://admin.greenportfolio.co/getFile/6936PMS Deck October 2026.pdf">Download Prospectus</a>
+  `);
+  assert.strictEqual(gpBest.url, 'https://admin.greenportfolio.co/getFile/6936PMS%20Deck%20October%202026.pdf');
+  assert.strictEqual(gpBest.period, 'October 2026');
+
+  // parseNJPmsPeriod: extracts month/year from NJ PMS portfolio holdings / returns footer
+  assert.strictEqual(parseNJPmsPeriod('Note: Portfolio holdings as on 30th November, 2026.'), 'November 2026');
+  assert.strictEqual(parseNJPmsPeriod('Returns as on 31st October 2026.'), 'October 2026');
+  assert.strictEqual(parseNJPmsPeriod('Unrelated copy without dates'), null);
+
   console.log('[PMS Factsheets Sync] Self-test: ALL PASSED');
 }
 
@@ -2228,6 +2622,7 @@ module.exports = {
   validateAndCleanExtraction,
   fetchCarnelian,
   fetchStallion,
+  parseStallionDocsFromHtml,
   fetchNarnolia,
   fetchRenaissance,
   fetchSundaram,
@@ -2249,10 +2644,13 @@ module.exports = {
   fetchInvesco,
   fetchIncred,
   fetchGreenPortfolio,
+  parseGreenPortfolioBestPdf,
   fetchEquitree,
   fetchAdityaBirla,
   fetchValueQuest,
   parseValueQuestPeriod,
+  fetchNJPms,
+  parseNJPmsPeriod,
   PROVIDERS,
   extractFactsheetData,
   extractMultiStrategyFactsheetData,

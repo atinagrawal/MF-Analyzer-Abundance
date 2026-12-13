@@ -166,7 +166,7 @@ This file provides structured context, canonical URLs, and factual grounding rul
 ## Key Platform Tools & URLs
 - [Mutual Fund Screener](https://mfcalc.getabundance.in/screener): Filter 2,500+ mutual funds across SEBI categories by 1Y–5Y CAGR, rolling return consistency, Sharpe ratio, max drawdown, portfolio overlap, and stock holdings.
 - [Mutual Fund AMC Directory](https://mfcalc.getabundance.in/amc): Institutional directory covering all 52 registered Indian AMCs with official AMFI AUM, fund manager career profiles, active scheme rosters, and multi-scheme comparison.
-- [PMS Provider Directory](https://mfcalc.getabundance.in/pms-provider): Institutional directory of 18 leading PMS providers tracking 102 strategies with direct monthly factsheet downloads and APMI IAID performance analytics links.
+- [PMS Provider Directory](https://mfcalc.getabundance.in/pms-provider): Institutional directory of 20 leading PMS providers tracking 100+ strategies with direct monthly factsheet downloads and APMI IAID performance analytics links.
 - [Who Owns This Stock? Reverse Holdings Engine](https://mfcalc.getabundance.in/stocks-in-funds): Search any Indian listed stock (e.g. RELIANCE, HDFCBANK, TCS) to reveal every mutual fund and PMS strategy holding it, with exact portfolio weights (%) and aggregate holding values (₹ Cr).
 - [SIF Screener](https://mfcalc.getabundance.in/sifs): Interactive screener for all SEBI-registered Specialised Investment Funds in India, featuring strategy breakdowns, assets under management, and live NAVs.
 - [Abundance Preferred PMS](https://mfcalc.getabundance.in/pms-preferred): Monthly criteria-driven list of Indian PMS strategies currently Top Quartile vs their APMI peer group, with extracted holdings and cross-strategy insights.
@@ -210,7 +210,7 @@ This file provides structured context, canonical URLs, and factual grounding rul
 - `GET https://mfcalc.getabundance.in/api/pms-directory` — Full industry JSON feed of all 553 SEBI-registered PMS providers with Core AUM, EPFO AUM, investor counts, asset allocation, and trading turnover.
 - `GET https://mfcalc.getabundance.in/api/pms-directory?format=md` — Plain markdown table of all SEBI PMS providers sorted by Core PMS AUM for token-efficient LLM ingestion.
 - `GET https://mfcalc.getabundance.in/api/amc/[slug]` (or `?format=md`) — Pure text/markdown factsheet for any of India's 52 AMCs (e.g. `hdfc-mutual-fund`, `sbi-mutual-fund`) with official AUM, managers, and schemes.
-- `GET https://mfcalc.getabundance.in/api/pms-provider/[slug]` (or `?format=md`) — Pure text/markdown factsheet for any of the 18 PMS providers (e.g. `carnelian`, `abakkus`, `alchemy`) with strategies and factsheet URLs.
+- `GET https://mfcalc.getabundance.in/api/pms-provider/[slug]` (or `?format=md`) — Pure text/markdown factsheet for any of the 20 PMS providers (e.g. `carnelian`, `abakkus`, `alchemy`, `njpms`) with strategies and factsheet URLs.
 - `GET https://mfcalc.getabundance.in/api/stocks-in-funds/[ticker]` (or `?format=md`) — Pure text/markdown factsheet showing all mutual funds and PMS portfolios holding an Indian listed equity.
 - `GET https://mfcalc.getabundance.in/api/screener` — JSON feed of the Indian mutual fund screener dataset.
 - `GET https://mfcalc.getabundance.in/api/sif-screener` — JSON feed of all SIF schemes and live NAVs.
