@@ -26,7 +26,13 @@ concurrency:
 jobs:
   backfill:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    # Was 90 -- 4 of the last 5 scheduled runs were killed by that timeout
+    # partway through the 1,300+-strategy curated set (confirmed via the
+    # Actions run history), leaving some strategies' cached APMI data stale
+    # for months. Raised for headroom; the script itself now shuffles
+    # processing order each run so even a run that still doesn't finish no
+    # longer starves the same tail of strategies every time.
+    timeout-minutes: 180
 
     steps:
       - uses: actions/checkout@v4

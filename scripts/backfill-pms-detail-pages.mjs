@@ -33,6 +33,15 @@ const limit = limitArg ? parseInt(limitArg.split('=')[1], 10) : Infinity;
 
 function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
 
+function shuffle(arr) {
+  const a = arr.slice();
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
 /**
  * Same scrapeAPMI shape as app/api/pms-data/route.js -- one leaderboard call
  * per strategy. Requests the PREVIOUS calendar month, not the current one:
@@ -188,6 +197,19 @@ async function main() {
   // De-dupe by IAID -- a strategy shouldn't appear twice, but be defensive.
   const seen = new Set();
   curated = curated.filter((r) => (seen.has(r.iaid) ? false : (seen.add(r.iaid), true)));
+
+  // The curated set (1,300+ strategies) routinely takes longer than the
+  // job's timeout to fully process -- confirmed live via the GitHub Actions
+  // run history: 4 of the last 5 scheduled runs were killed by the
+  // timeout partway through. Since fetchLeaderboard() returns the same
+  // AUM-sorted order every month, an un-shuffled list means the SAME tail
+  // of strategies misses out every single run, indefinitely -- shuffling
+  // first means whichever strategies fall past the cutoff differ each
+  // month, so no strategy is permanently stuck on stale data (same
+  // reasoning as sync_pms_factsheets.js's own shuffle() for its provider
+  // list, for the same underlying problem: a hard time/quota budget that
+  // can't cover the full set in one run).
+  curated = shuffle(curated);
 
   console.log(`Curated set: ${curated.length} strategies across ${STRATEGIES.length} categories`);
 
