@@ -114,6 +114,62 @@ function findBestSharpe(strategies) {
   return best;
 }
 
+// Picks the strategy that has most consistently ranked Top Quartile
+// against its own APMI peer group, across every period APMI has real
+// peer data for -- not just the single 3-Year period the preferred-list
+// gate itself requires. Longer periods are weighted higher than shorter
+// ones (a decade of leading its peers says more about manager skill than
+// one good year), ties broken by how many periods were actually measured
+// (a longer track record is more evidence, not less). Deliberately NOT
+// based on a self-reported factsheet number (findBestSharpe) or a single
+// year's return (findBestAlpha) -- both are thinner and either
+// disclosure-dependent or noise-prone; this uses the same independently
+// APMI-computed peer-quartile data that already gates the whole list, so
+// every qualifying strategy can compete on equal footing.
+const QUARTILE_PERIOD_WEIGHT = { '1 Year': 1, '2 Years': 1, '3 Years': 2, '4 Years': 2, '5 Years': 2, '7 Years': 3, '10 Years': 3 };
+
+function findMostConsistentTopQuartile(strategies) {
+  // Ranked by the WEIGHTED, absolute count of Top-Quartile periods first
+  // (not a ratio) -- a strategy with a single lucky Top-Quartile year and
+  // nothing else to measure it against must never outrank one with a
+  // broad, mostly-Top-Quartile record across many periods just because
+  // its one period gives it a "cleaner" 100% ratio. Ratio (and then raw
+  // period count) only break ties between strategies with the same
+  // weighted total.
+  let best = null;
+  let bestWeighted = -1;
+  let bestRatio = -1;
+  let bestPeriodsCount = -1;
+  for (const s of strategies) {
+    const rows = (s.quartileHistory || []).filter((r) => r.quartile != null);
+    if (rows.length === 0) continue;
+    const topRows = rows.filter((r) => r.quartile === 'Top Quartile');
+    const weighted = topRows.reduce((sum, r) => sum + (QUARTILE_PERIOD_WEIGHT[r.label] || 1), 0);
+    const maxWeighted = rows.reduce((sum, r) => sum + (QUARTILE_PERIOD_WEIGHT[r.label] || 1), 0);
+    const ratio = weighted / maxWeighted;
+    const periodsCount = rows.length;
+    const better = weighted > bestWeighted
+      || (weighted === bestWeighted && ratio > bestRatio)
+      || (weighted === bestWeighted && ratio === bestRatio && periodsCount > bestPeriodsCount);
+    if (better) {
+      const iaYear3 = s.performance?.ia?.year3;
+      const bmYear3 = s.performance?.benchmark?.year3;
+      best = {
+        iaid: s.iaid ?? null,
+        strategyName: s.strategyName,
+        providerName: s.providerName,
+        topQuartilePeriods: topRows.map((r) => r.label),
+        totalPeriodsWithData: periodsCount,
+        alpha3Y: iaYear3 != null && bmYear3 != null ? Math.round((iaYear3 - bmYear3) * 100) / 100 : null,
+      };
+      bestWeighted = weighted;
+      bestRatio = ratio;
+      bestPeriodsCount = periodsCount;
+    }
+  }
+  return best;
+}
+
 // ── Step 2 of the spec: resolve each factsheet-extracted candidate to its
 // real APMI IAID. Same significantWords-overlap scoring as
 // lib/pmsFactsheetsCache.js's getFactsheetDataForStrategy(), run in the
@@ -487,6 +543,12 @@ async function run() {
       factsheetAsOf: c.extracted?.asOfDate ?? null,
       extracted: c.extracted,
       performance,
+      // Transient only -- used by findMostConsistentTopQuartile below, not
+      // carried into the written-out `strategies` array (that map() at
+      // Step 6 destructures named fields only, so this is dropped there
+      // automatically). The full per-period quartile array was already
+      // fetched above for the isPreferred() gate; keeping it here is free.
+      quartileHistory: quartile,
     });
     console.log(`[compute_preferred_pms] Qualifies: ${c.providerDisplayName} / ${c.strategyName} (${qualifyingRow?.label}, ${qualifyingRow?.quartile}, as on ${snapshot?.asOnMonth ?? 'n/a'})`);
   }
@@ -498,6 +560,7 @@ async function run() {
     topSector: tallyTopSector(qualifying),
     bestAlpha: findBestAlpha(qualifying),
     bestSharpe: findBestSharpe(qualifying),
+    mostConsistent: findMostConsistentTopQuartile(qualifying),
   };
 
   // Factsheet as-of dates span a range (each provider publishes on its own
@@ -552,7 +615,7 @@ async function run() {
 }
 
 module.exports = {
-  isPreferred, tallyMostHeldStock, tallyTopSector, findBestAlpha, findBestSharpe,
+  isPreferred, tallyMostHeldStock, tallyTopSector, findBestAlpha, findBestSharpe, findMostConsistentTopQuartile,
   resolveIaid, loadLatestLeaderboard, nameLooselyMatches, parseAsOnMonth, countNonNullPrimitives,
   clipPerformanceToAge,
 };
@@ -653,6 +716,9 @@ function selfTest() {
         portfolioAttributes: { sharpeRatio: { strategy: 0.9, benchmark: 0.5 } },
       },
       performance: { ia: { year1: 20 }, benchmark: { year1: 10 } },
+      // Only one period measured, and it's Top Quartile -- a "clean" 100%
+      // ratio, but thin evidence. Must NOT beat Strategy C's broader record.
+      quartileHistory: [{ label: '1 Year', quartile: 'Top Quartile' }],
     },
     {
       providerName: 'Provider B', strategyName: 'Strategy B',
@@ -662,6 +728,20 @@ function selfTest() {
         portfolioAttributes: { sharpeRatio: null }, // deliberately missing -- must not break the tally
       },
       performance: null, // deliberately missing -- must not break the tally
+      quartileHistory: null, // deliberately missing -- must not break the tally
+    },
+    {
+      providerName: 'Provider C', strategyName: 'Strategy C',
+      extracted: { portfolioAttributes: { sharpeRatio: null } }, // no disclosed Sharpe -- must still be eligible for mostConsistent
+      performance: { ia: { year3: 18 }, benchmark: { year3: 9 } }, // no year1 -- must not affect findBestAlpha
+      // Second Quartile at 1 Year, but Top Quartile at both 3 and 5 Years --
+      // a broader, sustained record. Weighted Top-Quartile total (2+2=4)
+      // beats Strategy A's (1), despite A's cleaner 100% ratio.
+      quartileHistory: [
+        { label: '1 Year', quartile: 'Second Quartile' },
+        { label: '3 Years', quartile: 'Top Quartile' },
+        { label: '5 Years', quartile: 'Top Quartile' },
+      ],
     },
   ];
   const mostHeld = tallyMostHeldStock(fixtureStrategies);
@@ -678,6 +758,11 @@ function selfTest() {
   assert.strictEqual(bestSharpe.sharpeRatio, 0.9);
   assert.strictEqual(bestAlpha.iaid, null, 'insight carries iaid field (null when fixture omits it)');
   assert.strictEqual(bestSharpe.iaid, null);
+  const mostConsistent = findMostConsistentTopQuartile(fixtureStrategies);
+  assert.strictEqual(mostConsistent.strategyName, 'Strategy C', 'broader Top-Quartile record (3Y+5Y) beats a single clean 1-Year ratio');
+  assert.deepStrictEqual(mostConsistent.topQuartilePeriods, ['3 Years', '5 Years']);
+  assert.strictEqual(mostConsistent.totalPeriodsWithData, 3);
+  assert.strictEqual(mostConsistent.alpha3Y, 9);
 
   // ── resolveIaid: the superset-match cases from the whole-branch review ──
   const row = (name, iaid) => ({

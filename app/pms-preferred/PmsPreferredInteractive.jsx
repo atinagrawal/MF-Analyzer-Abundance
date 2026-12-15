@@ -45,7 +45,7 @@ function SectorDnaBar({ segments, size = 'sm' }) {
   );
 }
 
-function SpotlightCard({ strategy, metric, totalCount, onOpen }) {
+function SpotlightCard({ strategy, metric, pick, totalCount, onOpen }) {
   const e = strategy.extracted || {};
   const pa = e.portfolioAttributes || {};
   const sharpe = fmtRatio(pa.sharpeRatio?.strategy);
@@ -58,7 +58,9 @@ function SpotlightCard({ strategy, metric, totalCount, onOpen }) {
   const holdings = (e.topHoldings || []).filter((h) => h?.name).slice(0, 5);
   const dna = buildSectorDna(e.sectorAllocation);
   const logo = getPMSLogo(strategy.providerName);
-  const tagLabel = metric === 'sharpe'
+  const tagLabel = metric === 'consistency'
+    ? `Most Consistent Top-Quartile Performer of all ${totalCount} Preferred Strategies`
+    : metric === 'sharpe'
     ? `Best Sharpe Ratio of all ${totalCount} Preferred Strategies`
     : `Best 1-Year Alpha of all ${totalCount} Preferred Strategies`;
 
@@ -101,7 +103,16 @@ function SpotlightCard({ strategy, metric, totalCount, onOpen }) {
           )}
         </div>
         <div className="pmspref-spotlight-stats">
-          {metric === 'sharpe' && sharpe != null ? (
+          {metric === 'consistency' && pick ? (
+            <div className="pmspref-spotlight-hero-stat">
+              <span className="pmspref-stat-lbl">Top Quartile vs Peers</span>
+              <div className="pmspref-spotlight-hero-num">{pick.topQuartilePeriods.length} of {pick.totalPeriodsWithData}</div>
+              <div className="pmspref-spotlight-hero-vs">
+                periods measured: {pick.topQuartilePeriods.join(', ')}
+                {pick.alpha3Y != null && <> · 3Y alpha vs benchmark <b>+{pick.alpha3Y}pp</b></>}
+              </div>
+            </div>
+          ) : metric === 'sharpe' && sharpe != null ? (
             <div className="pmspref-spotlight-hero-stat">
               <span className="pmspref-stat-lbl">Sharpe Ratio</span>
               <div className="pmspref-spotlight-hero-num">{sharpe}</div>
@@ -483,7 +494,12 @@ export default function PmsPreferredInteractive({ strategies, insights, spotligh
                 </div>
               </div>
             )}
-            {insights.bestAlpha && (
+            {/* Best Alpha/Sharpe each already get the full Spotlight feature
+                below when they're the metric behind that pick (the rare
+                fallback case when no qualifying strategy has quartile
+                history yet) -- guarded here so the two sections never
+                repeat the same strategy. */}
+            {insights.bestAlpha && spotlight?.metric !== 'alpha' && (
               <InsightTile
                 iaid={insights.bestAlpha.iaid}
                 strategy={findStrategy(insights.bestAlpha.iaid)}
@@ -494,11 +510,6 @@ export default function PmsPreferredInteractive({ strategies, insights, spotligh
                 src={asOn ? `APMI, as on ${asOn}` : 'APMI'}
               />
             )}
-            {/* Best Sharpe already gets the full Spotlight feature below when
-                it's the metric behind that pick -- shown here only when the
-                Spotlight is instead running on Best Alpha (no strategy has a
-                disclosed Sharpe yet), so the two sections never repeat the
-                same strategy. */}
             {insights.bestSharpe && spotlight?.metric !== 'sharpe' && (
               <InsightTile
                 iaid={insights.bestSharpe.iaid}
@@ -515,7 +526,7 @@ export default function PmsPreferredInteractive({ strategies, insights, spotligh
       )}
 
       {spotlight && (
-        <SpotlightCard strategy={spotlight.strategy} metric={spotlight.metric} totalCount={strategies.length} onOpen={setSelected} />
+        <SpotlightCard strategy={spotlight.strategy} metric={spotlight.metric} pick={spotlight.pick} totalCount={strategies.length} onOpen={setSelected} />
       )}
 
       <section className="pmspref-grid-section" aria-label="Preferred strategies">

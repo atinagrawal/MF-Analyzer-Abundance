@@ -187,20 +187,26 @@ function fmtDate(iso) {
     : d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
-// Resolves the single strategy to feature as this month's spotlight:
-// highest Sharpe ratio among all preferred strategies (falling back to
-// best 1-year alpha when no strategy has a disclosed Sharpe yet). Both
-// `insights.bestSharpe`/`bestAlpha` are only ever set from a real,
-// present number (see findBestSharpe/findBestAlpha in
-// compute_preferred_pms.js), so this never spotlights a fabricated pick.
+// Resolves the single strategy to feature as this month's spotlight: the
+// strategy that has most consistently ranked Top Quartile against its own
+// APMI peer group across every period with real peer data (see
+// findMostConsistentTopQuartile in compute_preferred_pms.js) -- sustained,
+// independently-computed peer performance, not a single self-reported
+// factsheet ratio or one lucky year's return. Falls back to best Sharpe,
+// then best 1-year alpha, only on the rare chance no qualifying strategy
+// has any usable quartile history yet. Every insight here is only ever
+// set from a real, present number, so this never spotlights a fabricated
+// pick.
 function resolveSpotlight(strategies, insights) {
+  const byConsistency = insights?.mostConsistent;
   const bySharpe = insights?.bestSharpe;
   const byAlpha = insights?.bestAlpha;
-  const pick = bySharpe || byAlpha;
+  const pick = byConsistency || bySharpe || byAlpha;
   if (!pick?.iaid) return null;
   const strategy = strategies.find((s) => s.iaid === pick.iaid);
   if (!strategy) return null;
-  return { strategy, metric: bySharpe ? 'sharpe' : 'alpha' };
+  const metric = byConsistency ? 'consistency' : bySharpe ? 'sharpe' : 'alpha';
+  return { strategy, metric, pick };
 }
 
 export async function generateMetadata() {
