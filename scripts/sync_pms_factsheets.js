@@ -13,7 +13,8 @@
  * Alchemy Capital, Abakkus Investment Managers, Buoyant Capital, Dezerv,
  * Negen Capital, Motilal Oswal, Invesco Asset Management, InCred Asset
  * Management, Green Portfolio, Equitree Capital Advisors, Aditya Birla Sun Life,
- * ValueQuest Investment Advisors, and NJ Asset Management (NJ PMS). Every other
+ * ValueQuest Investment Advisors, NJ Asset Management (NJ PMS), and AlfAccurate
+ * Advisors. Every other
  * PMS provider's detail page is unaffected -- lib/pmsFactsheetsCache.js's
  * matchProvider() simply returns no match for anything not in this list,
  * and the UI section doesn't render.
@@ -1672,6 +1673,75 @@ async function fetchNJPms() {
   return documents;
 }
 
+// ── Alf Accurate Advisors (AAA): 2 presentations + 1 factsheet ──────────────
+// Verified live: alfaccurate.com's 3 PMS product pages (aaa-iop-pms,
+// aaa-budding-beasts-pms, aaa-couture-pms) each embed exactly one
+// current-month PDF as a plain anchor under /wp-content/uploads/YYYY/MM/.
+// That folder's YYYY/MM does NOT reliably track the reporting period (the
+// Couture factsheet for "Oct26" was sitting in the /2026/11/ upload
+// folder), so this matches by the stable filename slug fragment instead,
+// same approach as fetchAdityaBirla above. strategyName values below are
+// copied verbatim from APMI's own leaderboard (lib/pmsScrapers.js) for
+// IAID 1008/1010/1512 so lib/pmsFactsheetsCache.js's fuzzy strategy
+// matcher gets an exact hit, not a fuzzy one. AAA Shariah PMS (IAID 1242)
+// and AAA Focus PMS (IAID 1009) also exist on APMI but have no public
+// factsheet/presentation on the website -- not included here.
+const ALF_ACCURATE_STRATEGIES = [
+  {
+    strategyName: 'AAA India Opportunity PMS',
+    properName: 'AAA India Opportunity PMS',
+    pageUrl: 'https://www.alfaccurate.com/aaa-iop-pms',
+    docType: 'presentation',
+    slugFragment: 'aaa-iop-pms-presentation',
+  },
+  {
+    strategyName: 'AAA Budding Beasts PMS',
+    properName: 'AAA Budding Beasts PMS',
+    pageUrl: 'https://www.alfaccurate.com/aaa-budding-beasts-pms',
+    docType: 'presentation',
+    slugFragment: 'aaa-budding-beasts-presentation',
+  },
+  {
+    strategyName: 'AAA Couture PMS',
+    properName: 'AAA Couture PMS',
+    pageUrl: 'https://www.alfaccurate.com/aaa-couture-pms',
+    docType: 'factsheet',
+    slugFragment: 'aaacouture-factsheet',
+  },
+];
+
+async function fetchAlfAccurate() {
+  const documents = [];
+  for (const s of ALF_ACCURATE_STRATEGIES) {
+    try {
+      const res = await fetchWithRetry(s.pageUrl);
+      if (!res.ok) {
+        console.warn(`[PMS Factsheets] Alf Accurate (${s.strategyName}): HTTP ${res.status}`);
+        continue;
+      }
+      const html = await res.text();
+      const pdfUrls = [...html.matchAll(/https:\/\/www\.alfaccurate\.com\/wp-content\/uploads\/\d{4}\/\d{2}\/[^"'\s)]+\.pdf/gi)].map((m) => m[0]);
+      const url = pdfUrls.find((u) => u.toLowerCase().includes(s.slugFragment));
+      if (!url) {
+        console.warn(`[PMS Factsheets] Alf Accurate (${s.strategyName}): no matching PDF link found on ${s.pageUrl}`);
+        continue;
+      }
+      const period = extractPeriodFromFilename(url);
+      documents.push({
+        strategyName: s.strategyName,
+        docType: s.docType,
+        period,
+        title: `${s.properName} ${s.docType === 'factsheet' ? 'Factsheet' : 'Presentation'}${period ? ' – ' + period : ''}`,
+        url,
+        properName: s.properName,
+      });
+    } catch (err) {
+      console.warn(`[PMS Factsheets] Alf Accurate (${s.strategyName}): fetch failed -- ${err.message}`);
+    }
+  }
+  return documents;
+}
+
 // ── Gemini-based structured extraction from factsheet PDFs ─────────────────
 // Links alone don't tell an investor what's actually in the strategy --
 // this reads each factsheet's real content (top holdings, sector and
@@ -2221,6 +2291,7 @@ const PROVIDERS = [
   { key: 'adityabirla', displayName: 'Aditya Birla Sun Life AMC Limited', matchFragments: ['aditya birla'], fetch: fetchAdityaBirla },
   { key: 'valuequest', displayName: 'ValueQuest Investment Advisors', matchFragments: ['valuequest'], fetch: fetchValueQuest },
   { key: 'njpms', displayName: 'NJ Asset Management Private Limited', matchFragments: ['nj asset'], fetch: fetchNJPms },
+  { key: 'alfaccurate', displayName: 'AlfAccurate Advisors Pvt Ltd', matchFragments: ['alfaccurate'], fetch: fetchAlfAccurate },
 ];
 
 async function run() {
@@ -2651,6 +2722,7 @@ module.exports = {
   parseValueQuestPeriod,
   fetchNJPms,
   parseNJPmsPeriod,
+  fetchAlfAccurate,
   PROVIDERS,
   extractFactsheetData,
   extractMultiStrategyFactsheetData,
