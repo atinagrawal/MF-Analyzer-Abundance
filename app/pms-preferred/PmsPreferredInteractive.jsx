@@ -13,10 +13,9 @@
 // Ctrl/Cmd/Shift/Alt-click and middle-click fall through untouched, so
 // "open in a new tab" still works exactly the way any other link on the
 // web does -- we don't have to reimplement that ourselves.
-import { useEffect } from 'react';
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { getPMSLogo } from '@/lib/providerLogos';
-import { fmtCr, fmtRatio, buildSectorDna } from './pmsPreferredFormat';
+import { fmtCr, fmtRatio, buildSectorDna, abbreviatePeriod } from './pmsPreferredFormat';
 import { PmsPrefCompareBar, PmsPrefCompareModal, MAX_COMPARE } from './PmsPreferredCompare';
 
 // Only intercept a plain left-click. Anything carrying new-tab/new-window
@@ -85,7 +84,7 @@ function SpotlightCard({ strategy, metric, pick, totalCount, onOpen }) {
           {strategy.compliance && (
             <div className="pmspref-spotlight-compliance">
               <span className="pmspref-compliance-shield">🛡️ SEBI Verified</span>
-              <span className="pmspref-compliance-aum">₹{strategy.compliance.coreAumCr.toLocaleString('en-IN')} Cr AUM</span>
+              <span className="pmspref-compliance-aum">₹{strategy.compliance.coreAumCr.toLocaleString('en-IN')} Cr AMC AUM</span>
               <span className="pmspref-compliance-dot">·</span>
               <span className="pmspref-compliance-clients">{strategy.compliance.coreClients.toLocaleString('en-IN')} investors</span>
               <span className="pmspref-compliance-dot">·</span>
@@ -383,7 +382,7 @@ function PmsPreferredDrawer({ strategy, onClose, isComparing, onToggleCompare, c
                   </div>
                   <div className="pmspref-drawer-compliance-grid">
                     <div className="pmspref-drawer-compliance-item">
-                      <span className="pmspref-drawer-compliance-lbl">Verified Core AUM</span>
+                      <span className="pmspref-drawer-compliance-lbl">AMC-Wide Verified AUM</span>
                       <span className="pmspref-drawer-compliance-val">₹{strategy.compliance.coreAumCr.toLocaleString('en-IN')} Cr</span>
                       {strategy.compliance.isEpfoDominant && (
                         <span className="pmspref-drawer-compliance-sub">Excl. EPFO mandate (Raw ₹{strategy.compliance.grandTotalAumCr.toLocaleString('en-IN')} Cr)</span>
@@ -467,6 +466,33 @@ export default function PmsPreferredInteractive({ strategies, insights, spotligh
     return next;
   });
 
+  // The grid's incoming order is whatever order compute_preferred_pms.js
+  // happened to build it in (provider-registration order, not AUM or
+  // performance) -- there was no way for a visitor to reorder 36
+  // near-identical cards except scrolling all the way to the sortable
+  // table further down. Sorting client-side here is free (the full
+  // strategies array is already in memory) and needs no new data.
+  const [gridSort, setGridSort] = useState('sharpe');
+  const sortedStrategies = useMemo(() => {
+    const arr = [...strategies];
+    if (gridSort === 'aum') {
+      arr.sort((a, b) => (b.aumCr ?? -Infinity) - (a.aumCr ?? -Infinity));
+    } else if (gridSort === 'name') {
+      arr.sort((a, b) => a.strategyName.localeCompare(b.strategyName));
+    } else {
+      const sharpeOf = (s) => s.extracted?.portfolioAttributes?.sharpeRatio?.strategy;
+      arr.sort((a, b) => {
+        const av = sharpeOf(a);
+        const bv = sharpeOf(b);
+        if (av == null && bv == null) return 0;
+        if (av == null) return 1; // no disclosed Sharpe -- sorts last, never guessed
+        if (bv == null) return -1;
+        return bv - av;
+      });
+    }
+    return arr;
+  }, [strategies, gridSort]);
+
   return (
     <>
       {insights && (
@@ -530,10 +556,23 @@ export default function PmsPreferredInteractive({ strategies, insights, spotligh
       )}
 
       <section className="pmspref-grid-section" aria-label="Preferred strategies">
-        <h2 className="pmspref-h2">{strategies.length} Preferred Strategies</h2>
-        <p className="pmspref-h2-sub">Every card&apos;s Sharpe ratio and sector bar come straight from that strategy&apos;s latest factsheet — no two look alike because no two portfolios are alike. Tap a card for the full picture.</p>
+        <div className="pmspref-grid-bar">
+          <div>
+            <h2 className="pmspref-h2">{strategies.length} Preferred Strategies</h2>
+            <p className="pmspref-h2-sub">Every card&apos;s Sharpe ratio and sector bar come straight from that strategy&apos;s latest factsheet — no two look alike because no two portfolios are alike. Tap a card for the full picture.</p>
+          </div>
+          <label className="pmspref-filter pmspref-grid-sort">
+            <span className="pmspref-visually-hidden">Sort strategies by</span>
+            <select value={gridSort} onChange={(e) => setGridSort(e.target.value)}>
+              <option value="sharpe">Sort: Highest Sharpe Ratio</option>
+              <option value="aum">Sort: Highest AUM</option>
+              <option value="name">Sort: Name (A–Z)</option>
+            </select>
+          </label>
+        </div>
+        <a href="#pmspref-full-list" className="pmspref-grid-jumplink">Compare all {strategies.length} side by side in the sortable table ↓</a>
         <div className="pmspref-grid">
-          {strategies.map((s) => {
+          {sortedStrategies.map((s) => {
             const logo = getPMSLogo(s.providerName);
             const e = s.extracted || {};
             const sharpe = fmtRatio(e.portfolioAttributes?.sharpeRatio?.strategy);
@@ -547,7 +586,17 @@ export default function PmsPreferredInteractive({ strategies, insights, spotligh
                 className="pmspref-card"
                 onClick={(ev) => { if (isPlainLeftClick(ev)) { ev.preventDefault(); setSelected(s); } }}
               >
-                {s.quartile && <span className="pmspref-card-ribbon">{s.quartile}</span>}
+                {/* Every card on this page is Top Quartile -- that's the
+                    entry bar for the whole list -- so repeating "Top
+                    Quartile" on all 36 ribbons says nothing. The period it
+                    qualified on (3Y vs 2Y) actually varies and is the one
+                    thing worth a glance here; the full "Top Quartile"
+                    wording is explained once, in the section intro above. */}
+                {s.quartile && (
+                  <span className="pmspref-card-ribbon">
+                    TOP{s.qualifyingPeriod ? ` · ${abbreviatePeriod(s.qualifyingPeriod)}` : ''}
+                  </span>
+                )}
                 <div className="pmspref-card-head">
                   {logo
                     ? <img src={logo} alt="" className="pmspref-card-logo" />
@@ -575,7 +624,7 @@ export default function PmsPreferredInteractive({ strategies, insights, spotligh
                 <div className="pmspref-card-name">{s.strategyName}</div>
                 {s.compliance && (
                   <div className="pmspref-card-compliance" title={`SEBI Registered PMS: ${s.compliance.registrationNo}`}>
-                    <span className="pmspref-compliance-shield">🛡️ Verified SEBI AUM</span>
+                    <span className="pmspref-compliance-shield">🛡️ AMC-Wide Verified AUM</span>
                     <span className="pmspref-compliance-val">₹{s.compliance.coreAumCr.toLocaleString('en-IN')} Cr</span>
                     <span className="pmspref-compliance-clients">· {s.compliance.coreClients.toLocaleString('en-IN')} clients</span>
                   </div>

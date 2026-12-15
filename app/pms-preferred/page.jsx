@@ -327,39 +327,46 @@ export default async function PmsPreferredPage() {
               </p>
             )}
 
-            {/* ── Grounding brief for readers and AI assistants ── */}
-            <section className="pmspref-brief" aria-label="Executive summary and grounding">
-              <div className="pmspref-brief-head">
-                <span>Executive summary &amp; grounding</span>
-                <span className="pmspref-brief-tag">APMI-sourced · recomputed monthly</span>
-              </div>
-              <p>
-                <strong>{strategies.length} Indian PMS strategies</strong> across{' '}
-                <strong>{providerCount} providers</strong>
-                {combinedAum && <> (<strong>{combinedAum}</strong> combined AUM)</>} are currently
-                Top Quartile against their APMI peer group. This is a factual selection by one
-                disclosed rule, not a recommendation.
-              </p>
-              <ul className="pmspref-brief-list">
-                <li><strong>Top Quartile</strong> means the strategy&apos;s trailing return ranks in the best 25% of all APMI-registered peer strategies for that period.</li>
-                <li><strong>Selection rule:</strong> Top Quartile over 3 years, or — for strategies too new for 3-year peer data — Top Quartile in a majority of the periods that do have real peer data.</li>
-                <li><strong>Minimum investment:</strong> PMS in India carry a SEBI-mandated floor of ₹50,00,000 (₹50 lakh).</li>
-                <li><strong>Data provenance:</strong> AUM, returns and quartile ranking are live APMI figures{asOn ? <> as on {asOn}</> : null}; holdings, sector allocation and portfolio ratios are from each strategy&apos;s latest published factsheet and can lag that month.</li>
-                <li><strong>Not advice:</strong> past performance does not predict future results; consult a registered adviser for suitability.</li>
-              </ul>
-              <div className="pmspref-brief-foot">
-                <span className="pmspref-cite">
-                  Cite as: <code>Abundance Preferred PMS Strategies, Atin Kumar Agrawal (APRN04279), APMI Registered PMS Distributor, {SITE}/pms-preferred. Quartile data from APMI India.</code>
-                </span>
-                <span className="pmspref-brief-actions">
-                  <a href="/api/pms-preferred" target="_blank" rel="noopener noreferrer" className="pmspref-chip">{'{ }'} JSON</a>
-                  <a href="/api/pms-preferred?format=md" target="_blank" rel="noopener noreferrer" className="pmspref-chip">Markdown for AI</a>
-                  <a href="/llms.txt" target="_blank" rel="noopener noreferrer" className="pmspref-chip">/llms.txt</a>
-                </span>
-              </div>
-            </section>
-
             <PmsPreferredInteractive strategies={strategies} insights={insights} spotlight={spotlight} asOn={asOn} />
+
+            {/* ── Grounding brief for readers and AI assistants ──
+                Moved below the Spotlight/Insights (the reason someone would
+                come to this page) rather than above them -- most readers
+                want to see something compelling first and check the "why
+                trust this" methodology second, not the other way round.
+                Collapsed by default for the same reason; the essential
+                claim is already in the header's intro paragraph above. */}
+            <section className="pmspref-brief" aria-label="Executive summary and grounding">
+              <details className="pmspref-brief-details">
+                <summary className="pmspref-brief-head">
+                  <span className="pmspref-brief-head-main">
+                    <span>Executive summary &amp; grounding</span>
+                    <span className="pmspref-brief-tag">APMI-sourced · recomputed monthly</span>
+                  </span>
+                </summary>
+                <div className="pmspref-brief-content">
+                  <p>
+                    <strong>{strategies.length} Indian PMS strategies</strong> across{' '}
+                    <strong>{providerCount} providers</strong>
+                    {combinedAum && <> (<strong>{combinedAum}</strong> combined AUM)</>} are currently
+                    Top Quartile against their APMI peer group. This is a factual selection by one
+                    disclosed rule, not a recommendation.
+                  </p>
+                  <ul className="pmspref-brief-list">
+                    <li><strong>Top Quartile</strong> means the strategy&apos;s trailing return ranks in the best 25% of all APMI-registered peer strategies for that period.</li>
+                    <li><strong>Selection rule:</strong> Top Quartile over 3 years, or — for strategies too new for 3-year peer data — Top Quartile in a majority of the periods that do have real peer data.</li>
+                    <li><strong>Minimum investment:</strong> PMS in India carry a SEBI-mandated floor of ₹50,00,000 (₹50 lakh).</li>
+                    <li><strong>Data provenance:</strong> AUM, returns and quartile ranking are live APMI figures{asOn ? <> as on {asOn}</> : null}; holdings, sector allocation and portfolio ratios are from each strategy&apos;s latest published factsheet and can lag that month.</li>
+                    <li><strong>Not advice:</strong> past performance does not predict future results; consult a registered adviser for suitability.</li>
+                  </ul>
+                  <div className="pmspref-brief-foot">
+                    <span className="pmspref-cite">
+                      Cite as: <code>Abundance Preferred PMS Strategies, Atin Kumar Agrawal (APRN04279), APMI Registered PMS Distributor, {SITE}/pms-preferred. Quartile data from APMI India.</code>
+                    </span>
+                  </div>
+                </div>
+              </details>
+            </section>
 
             <PmsPreferredTable strategies={strategies} />
 
@@ -401,6 +408,13 @@ export default async function PmsPreferredPage() {
           {provenance ? `${provenance} ` : 'Data sourced from APMI India (Association of Portfolio Managers in India). '}
           Min PMS investment ₹50L per SEBI. Past performance is not indicative of future results.
           This is not investment advice. Atin Kumar Agrawal · APRN04279 · APMI Registered Portfolio Management Services Distributor · Abundance Financial Services.
+          {strategies.length > 0 && (
+            <span className="pmspref-footer-datalinks">
+              <a href="/api/pms-preferred" target="_blank" rel="noopener noreferrer">{'{ }'} JSON</a>
+              <a href="/api/pms-preferred?format=md" target="_blank" rel="noopener noreferrer">Markdown for AI</a>
+              <a href="/llms.txt" target="_blank" rel="noopener noreferrer">/llms.txt</a>
+            </span>
+          )}
         </div>
       </main>
       <Footer />

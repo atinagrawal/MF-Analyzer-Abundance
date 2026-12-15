@@ -22,6 +22,15 @@ export function fmtRatio(n) {
   return Math.round(n * 100) / 100;
 }
 
+// "3 Years" -> "3Y", for compact spaces (the card ribbon) where the full
+// label would be too long. Passes through anything that doesn't match the
+// expected APMI period-label shape, rather than guessing.
+export function abbreviatePeriod(label) {
+  if (!label) return null;
+  const m = String(label).match(/^(\d+)\s*Years?$/i);
+  return m ? `${m[1]}Y` : label;
+}
+
 // Turns a factsheet's real sectorAllocation into a fixed "top 5 + Other"
 // series that always sums to ~100% -- so a sector-DNA bar's width is
 // always the whole portfolio, honestly, even when the factsheet itself

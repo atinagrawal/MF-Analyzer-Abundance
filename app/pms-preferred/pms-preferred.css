@@ -148,14 +148,31 @@
   gap: 8px;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 12px;
+  list-style: none;
+  cursor: pointer;
 }
-.pmspref-brief-head > span:first-child {
+.pmspref-brief-head::-webkit-details-marker { display: none; }
+.pmspref-brief-head::after {
+  content: '+';
+  font-family: var(--pmsp-mono);
+  font-size: 1.1rem;
+  color: var(--g1);
+  flex-shrink: 0;
+}
+.pmspref-brief-details[open] .pmspref-brief-head::after { content: '\2013'; }
+.pmspref-brief-head-main {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.pmspref-brief-head-main > span:first-child {
   font-family: var(--pmsp-serif);
   font-size: 1rem;
   font-weight: 700;
   color: var(--pmsp-text);
 }
+.pmspref-brief-content { margin-top: 12px; }
 .pmspref-brief-tag {
   font-size: .64rem;
   font-weight: 700;
@@ -206,21 +223,23 @@
   border-radius: 5px;
   user-select: all;
 }
-.pmspref-brief-actions { display: flex; gap: 6px; flex-wrap: wrap; }
-.pmspref-chip {
+/* ── Footer data links (JSON / Markdown / llms.txt) ──
+   Deliberately plain/quiet, not button-styled: these are for crawlers and
+   AI assistants, not the primary human reading flow, so they sit in the
+   same small muted footer line as the regulatory disclosure, not inside
+   the main content. */
+.pmspref-footer-datalinks {
   display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: .72rem;
-  font-weight: 700;
-  color: var(--pmsp-text);
-  text-decoration: none;
-  background: var(--pmsp-surface-2);
-  border: 1px solid var(--pmsp-border-2);
-  border-radius: 6px;
-  padding: 4px 10px;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-left: 10px;
 }
-.pmspref-chip:hover { border-color: var(--g1); color: var(--g1); }
+.pmspref-footer-datalinks a {
+  color: var(--pmsp-muted);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.pmspref-footer-datalinks a:hover { color: var(--g1); }
 
 /* ── Section headings ── */
 .pmspref-h2 {
@@ -372,6 +391,24 @@
 /* ── Strategy grid ── */
 .pmspref-grid-section { margin-bottom: 36px; }
 .pmspref-h2-sub { font-size: .78rem; color: var(--pmsp-muted); margin: -8px 0 16px; }
+.pmspref-grid-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  justify-content: space-between;
+  align-items: flex-start;
+}
+.pmspref-grid-bar .pmspref-h2 { margin-bottom: 4px; }
+.pmspref-grid-sort { flex-shrink: 0; }
+.pmspref-grid-jumplink {
+  display: inline-block;
+  font-size: .76rem;
+  font-weight: 600;
+  color: var(--g1);
+  text-decoration: none;
+  margin: -6px 0 16px;
+}
+.pmspref-grid-jumplink:hover { text-decoration: underline; }
 .pmspref-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(272px, 1fr));

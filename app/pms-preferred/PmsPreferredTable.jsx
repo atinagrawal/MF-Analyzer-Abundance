@@ -56,16 +56,22 @@ export default function PmsPreferredTable({ strategies }) {
     n != null ? `₹${new Intl.NumberFormat('en-IN').format(n)} Cr` : '—';
 
   return (
-    <section className="pmspref-table-section" aria-label="Sortable and filterable strategy table">
+    <section id="pmspref-full-list" className="pmspref-table-section" aria-label="Sortable and filterable strategy table">
       <div className="pmspref-table-bar">
         <h2 className="pmspref-h2">Full List</h2>
-        <label className="pmspref-filter">
-          <span className="pmspref-visually-hidden">Filter by category</span>
-          <select value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)}>
-            <option value="">All categories ({strategies.length})</option>
-            {categories.map((c) => <option key={c} value={c}>{c}</option>)}
-          </select>
-        </label>
+        {/* Hidden while every preferred strategy is the same category (Equity
+            today) -- a filter with one real option filters nothing, and only
+            looks broken. Reappears automatically once a Debt/Hybrid/Multi
+            Asset strategy actually qualifies. */}
+        {categories.length > 1 && (
+          <label className="pmspref-filter">
+            <span className="pmspref-visually-hidden">Filter by category</span>
+            <select value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)}>
+              <option value="">All categories ({strategies.length})</option>
+              {categories.map((c) => <option key={c} value={c}>{c}</option>)}
+            </select>
+          </label>
+        )}
       </div>
       <div className="pmspref-table-wrap">
         <table className="pmspref-table">
