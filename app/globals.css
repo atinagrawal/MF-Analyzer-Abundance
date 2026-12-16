@@ -10956,11 +10956,27 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{ou
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 12px;
+  flex-wrap: wrap;
+  gap: 8px;
+  list-style: none;
+  cursor: pointer;
+}
+.nfo-ai-brief-badge::-webkit-details-marker { display: none; }
+.nfo-ai-brief-badge::after {
+  content: '+';
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 1.1rem;
+  color: var(--g1);
+  flex-shrink: 0;
+}
+.nfo-ai-brief-details[open] .nfo-ai-brief-badge::after { content: '\2013'; }
+.nfo-ai-brief-badge-main {
+  display: flex;
+  align-items: center;
   flex-wrap: wrap;
   gap: 8px;
 }
-.nfo-ai-brief-badge > span:first-child {
+.nfo-ai-brief-badge-main > span:first-child {
   font-size: .84rem;
   font-weight: 800;
   color: var(--text);
@@ -10968,6 +10984,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{ou
   align-items: center;
   gap: 6px;
 }
+.nfo-ai-brief-content { margin-top: 12px; }
 .nfo-verified-tag {
   font-size: .72rem;
   font-weight: 700;
@@ -11022,29 +11039,47 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{ou
   color: var(--text);
   user-select: all;
 }
-.nfo-api-actions {
+/* ── Quiet crawler/AI data links ──
+   Used on both /nfo and /nfo/[slug], in place of the old button-styled
+   .nfo-api-btn chips: these feeds are for crawlers and AI assistants, not
+   the primary human reading flow, so they stay as plain muted text next
+   to the page's other small-print, not button-styled competitors to the
+   real calls to action (Invest Now, Talk to an Expert). */
+.nfo-footer-datalinks {
   display: flex;
-  gap: 8px;
+  gap: 14px;
   flex-wrap: wrap;
+  font-size: .76rem;
+  margin: 8px 0 24px;
 }
-.nfo-api-btn {
-  display: inline-flex;
+.nfo-footer-datalinks a {
+  color: var(--muted);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.nfo-footer-datalinks a:hover { color: var(--g1); }
+.nfo-footer-note {
+  display: flex;
+  justify-content: space-between;
   align-items: center;
-  gap: 6px;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 8px 0 24px;
+  padding-top: 14px;
+  border-top: 1px dashed var(--border);
+  font-size: .76rem;
+  color: var(--muted);
+}
+.nfo-footer-note code {
   background: var(--s2);
-  border: 1px solid var(--border);
+  padding: 4px 8px;
   border-radius: 6px;
-  padding: 4px 10px;
-  font-size: .74rem;
-  font-weight: 700;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: .72rem;
   color: var(--text);
-  text-decoration: none;
-  transition: all .15s;
+  user-select: all;
 }
-.nfo-api-btn:hover {
-  border-color: var(--g1);
-  color: var(--g1);
-}
+.nfo-footer-note .nfo-footer-datalinks { margin: 0; }
 .nfo-detail-ai-summary {
   background: var(--surface);
   border: 1px solid var(--border);

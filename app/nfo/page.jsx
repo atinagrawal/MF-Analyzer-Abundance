@@ -243,55 +243,52 @@ export default async function NfoPage() {
           </div>
         </section>
 
-        {/* ── Executive Briefing & GEO Grounding for AI & Investors ── */}
-        <section className="nfo-ai-brief" aria-label="Executive Briefing & Key Facts for Investors and AI Assistants">
-          <div className="nfo-ai-brief-badge">
-            <span>⚡ Executive Summary &amp; Grounding</span>
-            <span className="nfo-verified-tag">AMFI Verified Feed · Daily Sync</span>
-          </div>
-          <div className="nfo-ai-brief-content">
-            <p>
-              <strong>Current Status Snapshot:</strong> There are <strong>{allOpen.length} New Fund Offers</strong> currently open for public subscription in India, comprising <strong>{openMf.length} Mutual Funds</strong> and <strong>{openSif.length} Specialised Investment Funds (SIF)</strong>.
-            </p>
-            <ul className="nfo-ai-brief-list">
-              {openSif.length > 0 && (
-                <li>
-                  <strong>Specialised Investment Fund (SIF) Highlight:</strong> {openSif.map((s) => `${s.schemeName} (${s.amcName})`).join(', ')} is actively accepting subscriptions under SEBI&apos;s New Asset Class. Minimum investment is <strong>₹10,00,000 (₹10 Lakhs)</strong>.
-                </li>
-              )}
-              <li>
-                <strong>Allotment Par Value:</strong> All NFO units are issued at <strong>₹10 per unit</strong> face value. (Important: ₹10 NAV does not mean the fund is cheap or undervalued; returns are determined strictly by post-allotment portfolio growth).
-              </li>
-              <li>
-                <strong>Offer Window &amp; Reopening:</strong> SEBI regulations mandate that open-ended NFOs remain open for up to <strong>15 calendar days</strong>, allot units within 5 business days, and reopen for daily continuous purchase and redemption within 5 business days post-allotment.
-              </li>
-              <li>
-                <strong>Official Data Feed:</strong> Directly synchronized and verified from <em>Association of Mutual Funds in India (AMFI)</em> official records.
-              </li>
-            </ul>
-
-            <div className="nfo-ai-footer">
-              <div className="nfo-ai-cite">
-                <strong>How to cite this page:</strong>
-                <code>Abundance (2026). Live NFO Tracker: Mutual Fund &amp; SIF Offers in India. https://mfcalc.getabundance.in/nfo</code>
-              </div>
-              <div className="nfo-api-actions">
-                <a href="/api/nfo" target="_blank" rel="noopener noreferrer" className="nfo-api-btn">
-                  <span>{'{ }'}</span> JSON Feed
-                </a>
-                <a href="/api/nfo?format=markdown" target="_blank" rel="noopener noreferrer" className="nfo-api-btn">
-                  <span>📄</span> Markdown for AI
-                </a>
-                <a href="/llms.txt" target="_blank" rel="noopener noreferrer" className="nfo-api-btn">
-                  <span>🤖</span> /llms.txt
-                </a>
-              </div>
-            </div>
-          </div>
-        </section>
-
         {/* ── Interactive Tabs & NFO Cards Grid ── */}
         <NfoFilterTabs mf={openMf} sif={openSif} today={today} />
+
+        {/* ── Executive Briefing & GEO Grounding for AI & Investors ──
+            Collapsed and placed below the grid: visitors come for the open
+            NFO list, not the methodology note, so the grounding brief
+            shouldn't be the first thing between the stats bar and the
+            actual cards. */}
+        <section className="nfo-ai-brief" aria-label="Executive Briefing & Key Facts for Investors and AI Assistants">
+          <details className="nfo-ai-brief-details">
+            <summary className="nfo-ai-brief-badge">
+              <span className="nfo-ai-brief-badge-main">
+                <span>⚡ Executive Summary &amp; Grounding</span>
+                <span className="nfo-verified-tag">AMFI Verified Feed · Daily Sync</span>
+              </span>
+            </summary>
+            <div className="nfo-ai-brief-content">
+              <p>
+                <strong>Current Status Snapshot:</strong> There are <strong>{allOpen.length} New Fund Offers</strong> currently open for public subscription in India, comprising <strong>{openMf.length} Mutual Funds</strong> and <strong>{openSif.length} Specialised Investment Funds (SIF)</strong>.
+              </p>
+              <ul className="nfo-ai-brief-list">
+                {openSif.length > 0 && (
+                  <li>
+                    <strong>Specialised Investment Fund (SIF) Highlight:</strong> {openSif.map((s) => `${s.schemeName} (${s.amcName})`).join(', ')} is actively accepting subscriptions under SEBI&apos;s New Asset Class. Minimum investment is <strong>₹10,00,000 (₹10 Lakhs)</strong>.
+                  </li>
+                )}
+                <li>
+                  <strong>Allotment Par Value:</strong> All NFO units are issued at <strong>₹10 per unit</strong> face value. (Important: ₹10 NAV does not mean the fund is cheap or undervalued; returns are determined strictly by post-allotment portfolio growth).
+                </li>
+                <li>
+                  <strong>Offer Window &amp; Reopening:</strong> SEBI regulations mandate that open-ended NFOs remain open for up to <strong>15 calendar days</strong>, allot units within 5 business days, and reopen for daily continuous purchase and redemption within 5 business days post-allotment.
+                </li>
+                <li>
+                  <strong>Official Data Feed:</strong> Directly synchronized and verified from <em>Association of Mutual Funds in India (AMFI)</em> official records.
+                </li>
+              </ul>
+
+              <div className="nfo-ai-footer">
+                <div className="nfo-ai-cite">
+                  <strong>How to cite this page:</strong>
+                  <code>Abundance (2026). Live NFO Tracker: Mutual Fund &amp; SIF Offers in India. https://mfcalc.getabundance.in/nfo</code>
+                </div>
+              </div>
+            </div>
+          </details>
+        </section>
 
         {/* ── SEO Section 1: Understanding NFOs & SIFs ── */}
         <section className="nfo-content-section">
@@ -409,6 +406,12 @@ export default async function NfoPage() {
             </a>
           </div>
         </section>
+
+        <div className="nfo-footer-datalinks">
+          <a href="/api/nfo" target="_blank" rel="noopener noreferrer">{'{ }'} JSON</a>
+          <a href="/api/nfo?format=markdown" target="_blank" rel="noopener noreferrer">Markdown for AI</a>
+          <a href="/llms.txt" target="_blank" rel="noopener noreferrer">/llms.txt</a>
+        </div>
       </main>
       <Footer />
     </>

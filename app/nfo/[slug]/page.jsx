@@ -317,20 +317,6 @@ export default async function NfoDetailPage({ params }) {
           )}
         </div>
 
-        <div style={{ margin: '20px 0 16px', padding: '14px 16px', background: 'var(--surface)', border: '1px dashed var(--border)', borderRadius: 10, display: 'flex', flexDirection: 'column', gap: 8, fontSize: '.76rem', color: 'var(--muted)' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-            <span><strong>How to cite this scheme analysis:</strong></span>
-            <div style={{ display: 'flex', gap: 6 }}>
-              <a href="/api/nfo" target="_blank" rel="noopener noreferrer" className="nfo-api-btn">{'{ }'} JSON API</a>
-              <a href="/api/nfo?format=markdown" target="_blank" rel="noopener noreferrer" className="nfo-api-btn">📄 Markdown for AI</a>
-              <a href="/llms.txt" target="_blank" rel="noopener noreferrer" className="nfo-api-btn">🤖 /llms.txt</a>
-            </div>
-          </div>
-          <code style={{ background: 'var(--s2)', padding: '6px 10px', borderRadius: 6, fontFamily: "'JetBrains Mono', monospace", color: 'var(--text)', fontSize: '.72rem', userSelect: 'all' }}>
-            Abundance (2026). {entry.schemeName} NFO Analysis &amp; AMFI Mandate. https://mfcalc.getabundance.in/nfo/{entry.slug}
-          </code>
-        </div>
-
         <div style={{ marginTop: 24, marginBottom: 24, display: 'flex', gap: 12, flexWrap: 'wrap' }}>
           {investLink && (
             <a href={investLink} target="_blank" rel="noopener noreferrer" className="nfo-cta-button">
@@ -341,6 +327,18 @@ export default async function NfoDetailPage({ params }) {
             Talk to an Expert
           </a>
           <a href="/nfo" className="nfo-external-link" style={{ background: 'transparent', display: 'flex', alignItems: 'center' }}>← Back to All NFOs</a>
+        </div>
+
+        <div className="nfo-footer-note">
+          <span>
+            <strong>Cite as:</strong>{' '}
+            <code>Abundance (2026). {entry.schemeName} NFO Analysis &amp; AMFI Mandate. https://mfcalc.getabundance.in/nfo/{entry.slug}</code>
+          </span>
+          <span className="nfo-footer-datalinks">
+            <a href="/api/nfo" target="_blank" rel="noopener noreferrer">{'{ }'} JSON</a>
+            <a href="/api/nfo?format=markdown" target="_blank" rel="noopener noreferrer">Markdown for AI</a>
+            <a href="/llms.txt" target="_blank" rel="noopener noreferrer">/llms.txt</a>
+          </span>
         </div>
       </main>
       <Footer />
