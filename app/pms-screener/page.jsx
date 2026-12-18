@@ -20,6 +20,7 @@
 
 import { useState, useEffect, useMemo, useCallback, Suspense } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
+import { useSession, signIn } from 'next-auth/react';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import { PMSCompareBar, PMSCompareModal } from './PMSCompare';
@@ -27,6 +28,7 @@ import { getPmsDataMonths } from '@/lib/pmsDate';
 import { PMS_FAQ } from '@/lib/pmsFaq';
 import ProviderAvatar from '@/components/ProviderAvatar';
 import { getPMSLogo } from '@/lib/providerLogos';
+import { startCheckout } from '@/lib/checkoutClient';
 import './pms-screener.css';
 
 // ── Constants ─────────────────────────────────────────────────────────────
@@ -170,6 +172,7 @@ function PMSScreenerInner() {
     // ── URL state (SEO: strategy + search reflected in URL) ──────────────
     const searchParams = useSearchParams();
     const router = useRouter();
+    const { data: session } = useSession();
 
     // Compute both data months once — latest (may be partial) and prev (settled)
     const dataMonths = useMemo(() => getPmsDataMonths(), []);
@@ -222,6 +225,26 @@ function PMSScreenerInner() {
     const [drawerBenchmark, setDrawerBenchmark] = useState({ loading: false, value: null });
     const [drawerQuartile, setDrawerQuartile] = useState({ loading: false, ret7Y: null, ret10Y: null });
     const [toast, setToast] = useState('');
+    const [spotlight, setSpotlight] = useState({ loading: true, isPro: false, data: null });
+    const [upgradeLoading, setUpgradeLoading] = useState(false);
+    const [upgradeErr, setUpgradeErr] = useState('');
+
+    async function handleUpgrade() {
+        if (!session?.user) { signIn(); return; }
+        setUpgradeLoading(true);
+        setUpgradeErr('');
+        try {
+            await startCheckout({
+                plan: 'annual',
+                session,
+                onSuccess() { window.location.reload(); },
+                onDismiss() { setUpgradeLoading(false); },
+            });
+        } catch (e) {
+            setUpgradeErr(e.message);
+            setUpgradeLoading(false);
+        }
+    }
 
     function flashToast(msg) {
         setToast(msg);
@@ -371,6 +394,26 @@ function PMSScreenerInner() {
         const hasAdvanced = aumTier !== 'all' || minAumFilter !== '' || maxAumFilter !== '' || minRet !== '';
         setShowSmallAum(hasAdvanced);
     }, [aumTier, minAumFilter, maxAumFilter, minRet]);
+
+    // ── Spotlight — Pro-gated "most consistent Top-Quartile" pick for the
+    // active category, re-fetched whenever the strategy tab changes. The
+    // route itself decides isPro (session + plan, server-side) and omits
+    // `spotlight` entirely for non-Pro callers -- never fetched then hidden.
+    useEffect(() => {
+        let cancelled = false;
+        setSpotlight(s => ({ ...s, loading: true }));
+        fetch(`/api/pms-screener-spotlight?strategy=${encodeURIComponent(strategy)}`)
+            .then(r => r.json())
+            .then(json => {
+                if (cancelled) return;
+                setSpotlight({ loading: false, isPro: !!json.isPro, data: json });
+            })
+            .catch(() => {
+                if (cancelled) return;
+                setSpotlight({ loading: false, isPro: false, data: null });
+            });
+        return () => { cancelled = true; };
+    }, [strategy]);
 
     // ── Benchmark data — live TRI returns, fetched once (not per-strategy) ──
     useEffect(() => {
@@ -775,6 +818,83 @@ function PMSScreenerInner() {
                     </div>
                 )}
 
+                {/* ── Spotlight — Pro-gated most-consistent Top-Quartile pick ── */}
+                {!spotlight.loading && (
+                    <div className="pms-spotlight" style={{ marginBottom: '28px' }}>
+                        {!spotlight.isPro && (
+                            <div className="pms-spotlight-gate">
+                                <div className="pms-spotlight-gate-crown">👑 Abundance Pro Feature</div>
+                                <div className="pms-spotlight-gate-title">See the {strategy} Spotlight Pick</div>
+                                <div className="pms-spotlight-gate-sub">
+                                    The {strategy} strategy with the most consistently Top-Quartile track record against its APMI peer group — across every period APMI has real peer data for, not just one good year.
+                                </div>
+                                <div className="pms-spotlight-gate-actions">
+                                    {!session?.user && (
+                                        <button className="pms-spotlight-gate-btn secondary" onClick={() => signIn()}>Sign In</button>
+                                    )}
+                                    <button className="pms-spotlight-gate-btn primary" onClick={handleUpgrade} disabled={upgradeLoading}>
+                                        {upgradeLoading ? 'Opening checkout…' : 'Upgrade to Pro — ₹499/year →'}
+                                    </button>
+                                </div>
+                                {upgradeErr && <div className="pms-spotlight-gate-err">{upgradeErr}</div>}
+                            </div>
+                        )}
+                        {spotlight.isPro && spotlight.data?.spotlight && (() => {
+                            const { strategy: s, pick, metric } = spotlight.data.spotlight;
+                            return (
+                                <div className="pms-spotlight-card">
+                                    <div className="pms-spotlight-tag">👑 {strategy} Spotlight · Most Consistent Top-Quartile</div>
+                                    <div className="pms-spotlight-head">
+                                        <ProviderAvatar name={s.providerName} logoPath={getPMSLogo(s.providerName)} size={34} radius={8} />
+                                        <div>
+                                            <div className="pms-spotlight-provider">{s.providerName}</div>
+                                            {s.iaid
+                                                ? <a href={`/pms/${s.iaid}`} className="pms-spotlight-name">{s.strategyName}</a>
+                                                : <span className="pms-spotlight-name">{s.strategyName}</span>}
+                                        </div>
+                                    </div>
+                                    <div className="pms-spotlight-stats">
+                                        {metric === 'consistency' && pick.topQuartilePeriods?.length > 0 && (
+                                            <div className="pms-spotlight-stat">
+                                                <div className="pss-spot-label">Top Quartile in</div>
+                                                <div className="pss-spot-val">{pick.topQuartilePeriods.join(', ')}</div>
+                                                <div className="pss-spot-sub">of {pick.totalPeriodsWithData} periods with real APMI peer data</div>
+                                            </div>
+                                        )}
+                                        {metric === 'sharpe' && (
+                                            <div className="pms-spotlight-stat">
+                                                <div className="pss-spot-label">Sharpe Ratio</div>
+                                                <div className="pss-spot-val">{pick.sharpeRatio}</div>
+                                            </div>
+                                        )}
+                                        {metric === 'alpha' && (
+                                            <div className="pms-spotlight-stat">
+                                                <div className="pss-spot-label">1Y Alpha vs Benchmark</div>
+                                                <div className="pss-spot-val">+{pick.alphaPct}pp</div>
+                                            </div>
+                                        )}
+                                        {pick.alpha3Y != null && (
+                                            <div className="pms-spotlight-stat">
+                                                <div className="pss-spot-label">3Y Alpha vs Benchmark</div>
+                                                <div className="pss-spot-val">+{pick.alpha3Y}pp</div>
+                                            </div>
+                                        )}
+                                        <div className="pms-spotlight-stat">
+                                            <div className="pss-spot-label">AUM</div>
+                                            <div className="pss-spot-val">{fmtAum(s.aumCr)}</div>
+                                        </div>
+                                    </div>
+                                </div>
+                            );
+                        })()}
+                        {spotlight.isPro && !spotlight.data?.spotlight && (
+                            <div className="pms-spotlight-empty">
+                                No {strategy} strategy has a Top-Quartile-consistency pick yet this month — none currently qualify under our criteria. Check back after the next APMI update, or see the <a href="/pms-preferred">full Abundance Preferred list</a>.
+                            </div>
+                        )}
+                    </div>
+                )}
+
                 {/* ── Controls Bar ── */}
                 <section className="pms-controls" aria-label="Screener Filters">
                     <input
@@ -1160,6 +1280,13 @@ function PMSScreenerInner() {
                         ))}
                     </div>
                 </section>
+
+                {/* ── Quiet machine-readable data links (same pattern as /nfo) ── */}
+                <div className="nfo-footer-datalinks">
+                    <a href="/api/pms-screener" target="_blank" rel="noopener noreferrer">{'{ }'} JSON</a>
+                    <a href="/api/pms-screener?format=markdown" target="_blank" rel="noopener noreferrer">Markdown for AI</a>
+                    <a href="/llms.txt" target="_blank" rel="noopener noreferrer">/llms.txt</a>
+                </div>
 
             </main>
 

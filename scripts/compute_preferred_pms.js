@@ -114,6 +114,35 @@ function findBestSharpe(strategies) {
   return best;
 }
 
+// Groups the qualifying set by its `category` field (APMI's broad strategy
+// type -- "Equity", "Debt", "Multi Asset", "Hybrid") and runs the same
+// per-strategy insight functions within each group. Used so a page that
+// browses PMS strategies BY category (app/pms-screener) can spotlight the
+// best pick for the category actually being viewed, instead of the one
+// overall insights object above, which is computed across every category
+// combined and would silently point at the wrong category's strategy the
+// moment more than one category has qualifying strategies. A category with
+// no qualifying strategies yet, or none with any usable quartile/alpha/
+// Sharpe data, gets null for that insight -- never guessed, never
+// backfilled from a different category.
+function groupInsightsByCategory(strategies) {
+  const byCategory = {};
+  for (const s of strategies) {
+    const cat = s.category || 'Equity';
+    if (!byCategory[cat]) byCategory[cat] = [];
+    byCategory[cat].push(s);
+  }
+  const result = {};
+  for (const [cat, group] of Object.entries(byCategory)) {
+    result[cat] = {
+      mostConsistent: findMostConsistentTopQuartile(group),
+      bestSharpe: findBestSharpe(group),
+      bestAlpha: findBestAlpha(group),
+    };
+  }
+  return result;
+}
+
 // Picks the strategy that has most consistently ranked Top Quartile
 // against its own APMI peer group, across every period APMI has real
 // peer data for -- not just the single 3-Year period the preferred-list
@@ -561,6 +590,9 @@ async function run() {
     bestAlpha: findBestAlpha(qualifying),
     bestSharpe: findBestSharpe(qualifying),
     mostConsistent: findMostConsistentTopQuartile(qualifying),
+    // Per-category breakdown -- see groupInsightsByCategory's comment. Read
+    // by app/api/pms-screener-spotlight/route.js, NOT by this page.
+    byCategory: groupInsightsByCategory(qualifying),
   };
 
   // Factsheet as-of dates span a range (each provider publishes on its own
@@ -616,6 +648,7 @@ async function run() {
 
 module.exports = {
   isPreferred, tallyMostHeldStock, tallyTopSector, findBestAlpha, findBestSharpe, findMostConsistentTopQuartile,
+  groupInsightsByCategory,
   resolveIaid, loadLatestLeaderboard, nameLooselyMatches, parseAsOnMonth, countNonNullPrimitives,
   clipPerformanceToAge,
 };
@@ -709,7 +742,7 @@ function selfTest() {
   );
   const fixtureStrategies = [
     {
-      providerName: 'Provider A', strategyName: 'Strategy A',
+      providerName: 'Provider A', strategyName: 'Strategy A', category: 'Equity',
       extracted: {
         topHoldings: [{ name: 'Reliance Industries Ltd', weightPct: 8 }, { name: 'HDFC Bank Ltd', weightPct: 6 }],
         sectorAllocation: [{ sector: 'Financials', weightPct: 30 }, { sector: 'Energy', weightPct: 10 }],
@@ -721,7 +754,7 @@ function selfTest() {
       quartileHistory: [{ label: '1 Year', quartile: 'Top Quartile' }],
     },
     {
-      providerName: 'Provider B', strategyName: 'Strategy B',
+      providerName: 'Provider B', strategyName: 'Strategy B', category: 'Debt',
       extracted: {
         topHoldings: [{ name: 'Reliance Industries Ltd', weightPct: 5 }],
         sectorAllocation: [{ sector: 'Financials', weightPct: 25 }],
@@ -731,7 +764,7 @@ function selfTest() {
       quartileHistory: null, // deliberately missing -- must not break the tally
     },
     {
-      providerName: 'Provider C', strategyName: 'Strategy C',
+      providerName: 'Provider C', strategyName: 'Strategy C', category: 'Equity',
       extracted: { portfolioAttributes: { sharpeRatio: null } }, // no disclosed Sharpe -- must still be eligible for mostConsistent
       performance: { ia: { year3: 18 }, benchmark: { year3: 9 } }, // no year1 -- must not affect findBestAlpha
       // Second Quartile at 1 Year, but Top Quartile at both 3 and 5 Years --
@@ -763,6 +796,21 @@ function selfTest() {
   assert.deepStrictEqual(mostConsistent.topQuartilePeriods, ['3 Years', '5 Years']);
   assert.strictEqual(mostConsistent.totalPeriodsWithData, 3);
   assert.strictEqual(mostConsistent.alpha3Y, 9);
+
+  // ── groupInsightsByCategory ──
+  const byCategory = groupInsightsByCategory(fixtureStrategies);
+  assert.deepStrictEqual(Object.keys(byCategory).sort(), ['Debt', 'Equity'], 'only the categories present in the fixture appear');
+  assert.strictEqual(
+    byCategory.Equity.mostConsistent.strategyName, 'Strategy C',
+    'Equity group is Strategy A + Strategy C -- same winner as the overall (unfiltered) test above'
+  );
+  assert.strictEqual(byCategory.Equity.bestSharpe.strategyName, 'Strategy A', 'A is Equity group\'s only strategy with a disclosed Sharpe');
+  assert.strictEqual(
+    byCategory.Debt.mostConsistent, null,
+    'Debt group is only Strategy B, which has no quartileHistory at all -- null, never guessed or borrowed from Equity'
+  );
+  assert.strictEqual(byCategory.Debt.bestSharpe, null, 'Strategy B has no disclosed Sharpe either');
+  assert.strictEqual(byCategory.Debt.bestAlpha, null, 'Strategy B has no performance data either');
 
   // ── resolveIaid: the superset-match cases from the whole-branch review ──
   const row = (name, iaid) => ({

@@ -1977,3 +1977,84 @@
   font-family: 'JetBrains Mono', monospace;
 }
 .gc-aum b { color: var(--pms-text); font-weight: 700; }
+
+/* ── Spotlight — Pro-gated most-consistent Top-Quartile pick ── */
+.pms-spotlight-gate {
+  background: linear-gradient(145deg, #f1f8f1 0%, var(--s2) 40%, #e8f5e9 100%);
+  border: 1.5px solid var(--g-light);
+  border-radius: 18px;
+  padding: 28px 26px;
+  text-align: center;
+}
+.pms-spotlight-gate-crown {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: .62rem;
+  font-weight: 800;
+  letter-spacing: 1.4px;
+  color: var(--g1);
+  background: var(--g-xlight);
+  border: 1px solid var(--g-light);
+  border-radius: 20px;
+  padding: 4px 12px;
+  margin-bottom: 14px;
+  text-transform: uppercase;
+}
+.pms-spotlight-gate-title { font-size: 1.15rem; font-weight: 800; color: var(--pms-text); margin-bottom: 6px; }
+.pms-spotlight-gate-sub { font-size: .82rem; color: var(--pms-muted); max-width: 52ch; margin: 0 auto 20px; line-height: 1.5; }
+.pms-spotlight-gate-actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+.pms-spotlight-gate-btn { display: inline-flex; align-items: center; gap: 6px; padding: 11px 24px; border-radius: 10px; font-size: .82rem; font-weight: 800; cursor: pointer; border: none; }
+.pms-spotlight-gate-btn.primary { background: linear-gradient(135deg, var(--g1) 0%, var(--g2) 100%); color: #fff; }
+.pms-spotlight-gate-btn.primary:disabled { opacity: .7; cursor: wait; }
+.pms-spotlight-gate-btn.secondary { background: var(--pms-surface); color: var(--pms-text); border: 1.5px solid var(--border2); }
+.pms-spotlight-gate-err { color: var(--neg); font-size: .76rem; margin-top: 10px; font-weight: 600; }
+
+.pms-spotlight-card {
+  position: relative;
+  background: linear-gradient(155deg, var(--pms-surface) 0%, var(--s2) 100%);
+  border: 1px solid var(--g-light);
+  border-radius: 16px;
+  padding: 20px 22px;
+  box-shadow: 0 14px 36px -22px rgba(27, 94, 32, .32);
+}
+.pms-spotlight-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: .62rem;
+  font-weight: 800;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--g1);
+  background: var(--g-xlight);
+  border: 1px solid var(--g-light);
+  border-radius: 20px;
+  padding: 5px 12px;
+  margin-bottom: 14px;
+}
+.pms-spotlight-head { display: flex; align-items: center; gap: 11px; margin-bottom: 16px; }
+.pms-spotlight-provider { font-size: .78rem; color: var(--pms-muted-2); font-weight: 600; }
+.pms-spotlight-name {
+  display: block;
+  font-family: var(--pms-serif);
+  font-size: 1.22rem;
+  font-weight: 700;
+  color: var(--pms-text);
+  text-decoration: none;
+}
+.pms-spotlight-name:hover { color: var(--g1); }
+.pms-spotlight-stats { display: flex; flex-wrap: wrap; gap: 22px; }
+.pss-spot-label { font-size: .6rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--pms-muted); }
+.pss-spot-val { font-family: 'JetBrains Mono', monospace; font-weight: 700; font-size: 1rem; color: var(--pms-text); margin-top: 3px; }
+.pss-spot-sub { font-size: .66rem; color: var(--pms-muted); margin-top: 2px; }
+.pms-spotlight-empty {
+  font-size: .8rem;
+  color: var(--pms-muted);
+  background: var(--pms-surface);
+  border: 1px dashed var(--pms-border);
+  border-radius: 12px;
+  padding: 16px 18px;
+  line-height: 1.5;
+}
+.pms-spotlight-empty a { color: var(--g1); font-weight: 600; }
