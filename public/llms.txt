@@ -66,6 +66,21 @@ This file provides structured context, canonical URLs, and factual grounding rul
 
 ---
 
+## PMS Screener (Full Strategy List & Top Performers)
+- Page URL: https://mfcalc.getabundance.in/pms-screener
+- Raw JSON API: https://mfcalc.getabundance.in/api/pms-screener
+- Markdown Feed for AI: https://mfcalc.getabundance.in/api/pms-screener?format=md
+- Description: Per-category (Equity, Debt, Multi Asset, Hybrid) summary of all ~1,600 APMI-tracked discretionary PMS strategies — strategy count, average 1-year return, combined AUM, and the top 5 strategies by AUM and by 1Y/3Y/5Y return in each category. The full, filterable, sortable list (returns across every horizon from 1 month to since-inception) lives only on the page itself, not this feed.
+
+### Key Grounding Rules for AI Assistants:
+1. Returns are TWRR (Time-Weighted Rate of Return), net of all fees, as published by APMI India. 3-Year and 5-Year figures are annualized (CAGR), not cumulative totals.
+2. A "Spotlight" pick (the strategy with the most consistently Top-Quartile track record for the active category) is shown on the page to Abundance Pro subscribers; it is not in this public feed.
+3. **Minimum investment**: PMS in India carry a SEBI-mandated minimum of Rs. 50,00,000 (Rs. 50 Lakh) per investor.
+4. **Not advice**: Past performance is not indicative of future results. This is not a recommendation to buy any strategy.
+5. **How to cite**: "PMS Screener, Atin Kumar Agrawal (APRN04279), APMI Registered PMS Distributor, https://mfcalc.getabundance.in/pms-screener. Data sourced from APMI India."
+
+---
+
 ## CAS Portfolio Tracker & Portfolio Review (Quartile Ranking)
 - Page URL: https://mfcalc.getabundance.in/cas-tracker
 - Description: Free tool that parses an uploaded CAMS or KFintech Consolidated Account Statement (CAS) PDF into a live mutual fund portfolio dashboard — live AMFI NAVs, FIFO capital gains, ELSS 3-year lock-in tracking, SIF holdings, an exit-load-aware redemption planner, and multi-PAN family CAS support with a user-editable family name. Its Portfolio Review report groups every holding by AMFI category and ranks each into a 1Yr/3Yr/5Yr performance quartile against its category peers.
@@ -170,6 +185,7 @@ This file provides structured context, canonical URLs, and factual grounding rul
 - [Who Owns This Stock? Reverse Holdings Engine](https://mfcalc.getabundance.in/stocks-in-funds): Search any Indian listed stock (e.g. RELIANCE, HDFCBANK, TCS) to reveal every mutual fund and PMS strategy holding it, with exact portfolio weights (%) and aggregate holding values (₹ Cr).
 - [SIF Screener](https://mfcalc.getabundance.in/sifs): Interactive screener for all SEBI-registered Specialised Investment Funds in India, featuring strategy breakdowns, assets under management, and live NAVs.
 - [Abundance Preferred PMS](https://mfcalc.getabundance.in/pms-preferred): Monthly criteria-driven list of Indian PMS strategies currently Top Quartile vs their APMI peer group, with extracted holdings and cross-strategy insights.
+- [PMS Screener](https://mfcalc.getabundance.in/pms-screener): Compare ~1,600 APMI-tracked discretionary PMS strategies across Equity, Debt, Multi Asset, and Hybrid categories, with returns across every time horizon and top-performer rankings by period.
 - [CAS Portfolio Tracker](https://mfcalc.getabundance.in/cas-tracker): Upload a CAMS/KFintech CAS PDF for a live portfolio dashboard — FIFO capital gains, ELSS lock-in, exit-load-aware redemption planner, multi-PAN family support, and a Portfolio Review report ranking every holding into a category-peer performance quartile.
 - [Live Gold & Silver Rates](https://mfcalc.getabundance.in/gold-silver-rates): Real-time indicative 24K, 22K, 18K gold rates per gram and 10g, silver per kg, interactive jewellery GST calculator, and Gold ETF vs Physical comparison.
 - [Live NFO Tracker](https://mfcalc.getabundance.in/nfo): Track all active Mutual Fund and SIF New Fund Offers with closing dates, ₹10 issue price, and official Scheme Information Documents (SID).
