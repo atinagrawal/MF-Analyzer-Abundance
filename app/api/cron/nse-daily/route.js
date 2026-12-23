@@ -11,7 +11,7 @@
 // ?debug=1 (with the secret) returns cut-down raw MCP responses, to check
 // the parser's field names against what NSE actually sends.
 
-import { syncNseDaily, getNseDaily } from '@/lib/nseDaily';
+import { syncNseDaily, getNseDaily, probeIndexHistory } from '@/lib/nseDaily';
 import { getNseIndexData } from '@/lib/indicesData';
 
 export const dynamic = 'force-dynamic';
@@ -23,7 +23,7 @@ function authorized(request) {
   // Preview deployments (behind Vercel's own deployment protection) allow
   // ?debug=1 without the secret, so the parser can be checked there before
   // anything reaches production. It only reads NSE's public data.
-  if (process.env.VERCEL_ENV === 'preview' && new URL(request.url).searchParams.get('debug') === '1') return true;
+  if (process.env.VERCEL_ENV === 'preview' && new URL(request.url).searchParams.get('debug')) return true;
   const secret = process.env.CRON_SECRET;
   if (secret) return request.headers.get('authorization') === `Bearer ${secret}`;
   return (request.headers.get('user-agent') || '').startsWith('vercel-cron/');
@@ -36,6 +36,14 @@ export async function GET(request) {
   const url = new URL(request.url);
   const debug = url.searchParams.get('debug') === '1';
   const force = url.searchParams.get('force') === '1';
+
+  // ?debug=history&index=Nifty%2050 — how much daily history NSE holds.
+  if (url.searchParams.get('debug') === 'history') {
+    const names = (url.searchParams.get('index') || 'Nifty 50').split('|').slice(0, 4);
+    const out = [];
+    for (const n of names) out.push(await probeIndexHistory(n));
+    return Response.json({ ok: true, history: out });
+  }
 
   try {
     const existing = await getNseDaily().catch(() => null);
