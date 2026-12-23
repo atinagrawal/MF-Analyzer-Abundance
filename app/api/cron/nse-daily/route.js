@@ -20,6 +20,10 @@ export const maxDuration = 300;
 const MIN_GAP_MS = 60 * 60 * 1000;
 
 function authorized(request) {
+  // Preview deployments (behind Vercel's own deployment protection) allow
+  // ?debug=1 without the secret, so the parser can be checked there before
+  // anything reaches production. It only reads NSE's public data.
+  if (process.env.VERCEL_ENV === 'preview' && new URL(request.url).searchParams.get('debug') === '1') return true;
   const secret = process.env.CRON_SECRET;
   if (secret) return request.headers.get('authorization') === `Bearer ${secret}`;
   return (request.headers.get('user-agent') || '').startsWith('vercel-cron/');
