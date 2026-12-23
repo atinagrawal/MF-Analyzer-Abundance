@@ -13,6 +13,7 @@
 
 import { syncNseDaily, getNseDaily, probeIndexHistory } from '@/lib/nseDaily';
 import { getNseIndexData } from '@/lib/indicesData';
+import { probeMonthlyDashboards } from '@/lib/nseMonthlyProbe';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
@@ -36,6 +37,13 @@ export async function GET(request) {
   const url = new URL(request.url);
   const debug = url.searchParams.get('debug') === '1';
   const force = url.searchParams.get('force') === '1';
+
+  // ?debug=pdfs&from=2015&samples=2019-03|2022-06 — monthly PDF coverage.
+  if (url.searchParams.get('debug') === 'pdfs') {
+    const fromYear = Number(url.searchParams.get('from')) || 2015;
+    const sampleMonths = (url.searchParams.get('samples') || '').split('|').filter(Boolean).slice(0, 4);
+    return Response.json({ ok: true, ...(await probeMonthlyDashboards({ fromYear, sampleMonths })) });
+  }
 
   // ?debug=history&index=Nifty%2050 — how much daily history NSE holds.
   if (url.searchParams.get('debug') === 'history') {
