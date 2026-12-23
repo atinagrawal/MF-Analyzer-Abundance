@@ -75,6 +75,9 @@ export default async function IndexDetailPage({ params }) {
     val,
     valuationStatus,
     sectorBreakdown,
+    daily,
+    returnsAsOf,
+    valAsOf,
   } = detail;
 
   // JSON-LD Structured Data
@@ -237,6 +240,20 @@ export default async function IndexDetailPage({ params }) {
           gap: 12,
           marginBottom: 24,
         }}>
+          {daily?.close != null && (
+            <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--r)', padding: '14px 16px' }}>
+              <div style={{ fontSize: '.72rem', color: 'var(--muted)', fontWeight: 700, textTransform: 'uppercase', marginBottom: 4 }}>Close ({daily.asOf})</div>
+              <div style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--text)' }}>
+                {Number(daily.close).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+              </div>
+              {daily.chgPct != null && (
+                <span className={retCls(daily.chgPct)} style={{ fontSize: '.72rem', fontWeight: 700, display: 'inline-block', marginTop: 3 }}>
+                  {fmtRet(daily.chgPct)} on the day
+                </span>
+              )}
+            </div>
+          )}
+
           <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--r)', padding: '14px 16px' }}>
             <div style={{ fontSize: '.72rem', color: 'var(--muted)', fontWeight: 700, textTransform: 'uppercase', marginBottom: 4 }}>P/E Ratio</div>
             <div style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--text)' }}>
@@ -292,6 +309,13 @@ export default async function IndexDetailPage({ params }) {
             <div style={{ fontSize: '.68rem', color: 'var(--muted)', marginTop: 3 }}>Stocks listed</div>
           </div>
         </section>
+        {(valAsOf || returnsAsOf) && (
+          <p style={{ fontSize: '.72rem', color: 'var(--muted)', margin: '-14px 0 24px' }}>
+            {valAsOf ? `Valuation ratios as of ${valAsOf}. ` : ''}
+            {returnsAsOf ? `Trailing returns as of ${returnsAsOf}${exchange === 'NSE' ? ' (month-end, TRI basis)' : ' (price basis)'}. ` : ''}
+            {daily?.asOf ? `Closing level and day change as of ${daily.asOf}.` : ''}
+          </p>
+        )}
 
         {/* Interactive Client Surface: Instant Search, Sector Pills, Valuation Gauge, Pro Export */}
         <IndexDetailClient detail={detail} />

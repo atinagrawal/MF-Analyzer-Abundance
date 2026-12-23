@@ -139,8 +139,9 @@ export default async function IndicesPage() {
   const day = metadata.asOf ? ordinal(parseInt(metadata.asOf.split('-')[2], 10)) : '';
   const dateStr = day ? `${day} ${metadata.month} ${metadata.year}` : `${metadata.month} ${metadata.year}`;
   const nsePart = metadata.count > 0 ? `${metadata.count} NSE indices (TRI basis as of ${dateStr})` : '';
-  const bsePart = metadata.bseCount > 0 ? `${metadata.bseCount} BSE indices` : '';
-  const subtitle = [nsePart, bsePart].filter(Boolean).join(' + ') + ' — returns, P/E, P/B, Beta, and Volatility.';
+  const bsePart = metadata.bseCount > 0 ? `${metadata.bseCount} BSE indices${metadata.bseAsOf ? ` (as of ${metadata.bseAsOf})` : ''}` : '';
+  const dailyPart = metadata.nseDailyAsOf ? ` NSE daily close and P/E/P/B as of ${metadata.nseDailyAsOf}.` : '';
+  const subtitle = [nsePart, bsePart].filter(Boolean).join(' + ') + ' — returns, P/E, P/B, Beta, and Volatility.' + dailyPart;
 
   return (
     <>

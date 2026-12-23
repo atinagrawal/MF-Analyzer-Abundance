@@ -1,0 +1,57 @@
+// GET /api/cron/nse-daily — saves NSE's daily index figures to R2.
+//
+// Run by the Vercel cron in vercel.json on weekday evenings (IST), after
+// NSE publishes its daily indices file. See lib/nseDaily.js.
+//
+// Auth: when CRON_SECRET is set, Vercel sends it as a Bearer token and we
+// require it. Without CRON_SECRET we accept Vercel's cron user agent only.
+// Either way a run within the last hour is skipped, so the route can't be
+// used to hammer NSE's server.
+//
+// ?debug=1 (with the secret) returns cut-down raw MCP responses, to check
+// the parser's field names against what NSE actually sends.
+
+import { syncNseDaily, getNseDaily } from '@/lib/nseDaily';
+import { getNseIndexData } from '@/lib/indicesData';
+
+export const dynamic = 'force-dynamic';
+export const maxDuration = 300;
+
+const MIN_GAP_MS = 60 * 60 * 1000;
+
+function authorized(request) {
+  const secret = process.env.CRON_SECRET;
+  if (secret) return request.headers.get('authorization') === `Bearer ${secret}`;
+  return (request.headers.get('user-agent') || '').startsWith('vercel-cron/');
+}
+
+export async function GET(request) {
+  if (!authorized(request)) {
+    return Response.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+  const url = new URL(request.url);
+  const debug = url.searchParams.get('debug') === '1';
+  const force = url.searchParams.get('force') === '1';
+
+  try {
+    const existing = await getNseDaily().catch(() => null);
+    const lastSync = existing && !existing.live ? Date.parse(existing.syncedAt) : 0;
+    if (!force && !debug && lastSync && Date.now() - lastSync < MIN_GAP_MS) {
+      return Response.json({ skipped: true, reason: 'synced within the last hour', asOf: existing.asOf });
+    }
+
+    // Only fetch per-index returns for the NSE equity indices /indices shows
+    // (hybrid indices aren't in NSE's daily equity file).
+    const monthly = await getNseIndexData().catch(() => null);
+    const wantedNames = (monthly?.indices || [])
+      .filter((r) => r.cat !== 'hybrid')
+      .map((r) => r.name);
+
+    const summary = await syncNseDaily({ wantedNames, debug });
+    console.log('[cron/nse-daily]', JSON.stringify({ ...summary, rawSnapshotSample: undefined, rawPerformanceSample: undefined }));
+    return Response.json({ ok: true, ...summary });
+  } catch (err) {
+    console.error('[cron/nse-daily] failed:', err.message);
+    return Response.json({ ok: false, error: err.message }, { status: 502 });
+  }
+}

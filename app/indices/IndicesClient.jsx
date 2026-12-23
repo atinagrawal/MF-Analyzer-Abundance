@@ -111,6 +111,7 @@ export default function IndicesClient({ initialData }) {
   rows.sort((a, b) => {
     const kMap = {
       name: r => r.name,
+      d1:   r => r.daily?.chgPct,
       r1m:  r => r.returns?.r1m,
       r3m:  r => r.returns?.r3m,
       r1y:  r => r.returns?.r1y,
@@ -318,9 +319,10 @@ export default function IndicesClient({ initialData }) {
                 <th rowSpan={2} className={`idx-name-th ${getSortClass('name')}`} onClick={() => sortTable('name')}>
                   Index Name
                 </th>
-                <th colSpan={5} className="th-group">Trailing Returns (TRI)</th>
+                <th rowSpan={2} className={getSortClass('d1')} onClick={() => sortTable('d1')} title={metadata.nseDailyAsOf ? `NSE day change on ${metadata.nseDailyAsOf} (price basis)` : 'Day change (NSE only)'}>1D</th>
+                <th colSpan={5} className="th-group">Trailing Returns (TRI{metadata.asOf ? `, ${metadata.asOf}` : ''})</th>
                 <th colSpan={2} className="th-group">Risk Profile</th>
-                <th colSpan={3} className="th-group">Valuation Ratios</th>
+                <th colSpan={3} className="th-group">Valuation Ratios{metadata.nseDailyAsOf ? ` (NSE ${metadata.nseDailyAsOf})` : ''}</th>
                 <th rowSpan={2} className={getSortClass('risk')} onClick={() => sortTable('risk')}>Riskometer</th>
                 <th rowSpan={2}>Compare</th>
               </tr>
@@ -385,6 +387,7 @@ export default function IndicesClient({ initialData }) {
                         )}
                       </div>
                     </td>
+                    <td className="td-divider" title={r.daily?.close != null ? `Close ${r.daily.close} on ${r.daily.asOf}` : undefined}>{fmtRet(r.daily?.chgPct)}</td>
                     <td className="td-divider">{fmtRet(r.returns?.r1m)}</td>
                     <td>{fmtRet(r.returns?.r3m)}</td>
                     <td>{fmtRet(r.returns?.r1y)}</td>
@@ -410,7 +413,9 @@ export default function IndicesClient({ initialData }) {
           </table>
         </div>
         <div className="src-text">
-          Data: NSE Indices ({metadata.month} {metadata.year}, TRI basis, {metadata.count} indices) + BSE Ltd. ({metadata.bseCount} indices, price basis)
+          Data: NSE Indices ({metadata.month} {metadata.year} month-end, TRI basis, {metadata.count} indices)
+          {metadata.nseDailyAsOf ? ` · NSE daily close, 1D change and P/E/P/B/D.Y. as of ${metadata.nseDailyAsOf} (${metadata.nseDailyCount} indices)` : ''}
+          {' '}+ BSE Ltd. ({metadata.bseCount} indices, price basis{metadata.bseAsOf ? `, as of ${metadata.bseAsOf}` : ''})
         </div>
       </div>
 
