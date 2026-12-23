@@ -13,7 +13,7 @@
 
 import { syncNseDaily, getNseDaily, probeIndexHistory } from '@/lib/nseDaily';
 import { getNseIndexData } from '@/lib/indicesData';
-import { probeMonthlyDashboards } from '@/lib/nseMonthlyProbe';
+import { probeMonthlyDashboards, probeMonthlyChain } from '@/lib/nseMonthlyProbe';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
@@ -43,6 +43,14 @@ export async function GET(request) {
     const fromYear = Number(url.searchParams.get('from')) || 2015;
     const sampleMonths = (url.searchParams.get('samples') || '').split('|').filter(Boolean).slice(0, 4);
     return Response.json({ ok: true, ...(await probeMonthlyDashboards({ fromYear, sampleMonths })) });
+  }
+
+  // ?debug=chain&year=2024 — chained 1M TRI vs the PDF's own 1Y.
+  if (url.searchParams.get('debug') === 'chain') {
+    const years = (url.searchParams.get('year') || '2024').split('|').slice(0, 2).map(Number);
+    const out = [];
+    for (const y of years) out.push(...(await probeMonthlyChain(y)));
+    return Response.json({ ok: true, chain: out });
   }
 
   // ?debug=history&index=Nifty%2050 — how much daily history NSE holds.
