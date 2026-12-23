@@ -14,6 +14,8 @@
 import { syncNseDaily, getNseDaily, probeIndexHistory } from '@/lib/nseDaily';
 import { getNseIndexData } from '@/lib/indicesData';
 import { probeMonthlyDashboards, probeMonthlyChain } from '@/lib/nseMonthlyProbe';
+import { hasHistoryDb, rechainMonthly, getNseHistoryStatus } from '@/lib/nseHistoryStore';
+import { loadMonthlyYear, loadDailyBatch, appendLatestMonth, verifyMonth } from '@/lib/nseHistoryLoader';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
@@ -24,7 +26,8 @@ function authorized(request) {
   // Preview deployments (behind Vercel's own deployment protection) allow
   // ?debug=1 without the secret, so the parser can be checked there before
   // anything reaches production. It only reads NSE's public data.
-  if (process.env.VERCEL_ENV === 'preview' && new URL(request.url).searchParams.get('debug')) return true;
+  const sp = new URL(request.url).searchParams;
+  if (process.env.VERCEL_ENV === 'preview' && (sp.get('debug') || sp.get('task'))) return true;
   const secret = process.env.CRON_SECRET;
   if (secret) return request.headers.get('authorization') === `Bearer ${secret}`;
   return (request.headers.get('user-agent') || '').startsWith('vercel-cron/');
@@ -37,6 +40,31 @@ export async function GET(request) {
   const url = new URL(request.url);
   const debug = url.searchParams.get('debug') === '1';
   const force = url.searchParams.get('force') === '1';
+
+  // History tasks (backfill in slices; all writes are idempotent upserts):
+  //   ?task=status | monthly&year=2015 | rechain | daily&offset=0&limit=25
+  const task = url.searchParams.get('task');
+  if (task) {
+    if (!hasHistoryDb()) return Response.json({ ok: false, error: 'history database env vars not set on this deployment' }, { status: 503 });
+    try {
+      if (task === 'status') return Response.json({ ok: true, ...(await getNseHistoryStatus()) });
+      if (task === 'monthly') return Response.json({ ok: true, ...(await loadMonthlyYear(Number(url.searchParams.get('year')))) });
+      if (task === 'verify') {
+        const ym = url.searchParams.get('month'); // e.g. 2026-11
+        const [y, m] = ym ? ym.split('-').map(Number) : [null, null];
+        return Response.json({ ok: true, ...(await verifyMonth(y, m != null ? m - 1 : null)) });
+      }
+      if (task === 'rechain') return Response.json({ ok: true, ...(await rechainMonthly()) });
+      if (task === 'daily') {
+        const offset = Number(url.searchParams.get('offset')) || 0;
+        const limit = Math.min(Number(url.searchParams.get('limit')) || 25, 40);
+        return Response.json({ ok: true, ...(await loadDailyBatch(offset, limit)) });
+      }
+      return Response.json({ ok: false, error: `unknown task ${task}` }, { status: 400 });
+    } catch (err) {
+      return Response.json({ ok: false, error: err.message }, { status: 502 });
+    }
+  }
 
   // ?debug=pdfs&from=2015&samples=2019-03|2022-06 — monthly PDF coverage.
   if (url.searchParams.get('debug') === 'pdfs') {
@@ -76,6 +104,9 @@ export async function GET(request) {
       .map((r) => r.name);
 
     const summary = await syncNseDaily({ wantedNames, debug });
+    if (hasHistoryDb() && !debug) {
+      summary.monthly = await appendLatestMonth().catch((err) => ({ error: err.message }));
+    }
     console.log('[cron/nse-daily]', JSON.stringify({ ...summary, rawSnapshotSample: undefined, rawPerformanceSample: undefined }));
     return Response.json({ ok: true, ...summary });
   } catch (err) {
