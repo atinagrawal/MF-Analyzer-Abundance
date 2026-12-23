@@ -1,6 +1,6 @@
 // api/index-dashboard.js
 // Fetches and parses the monthly NSE Index Dashboard PDF from niftyindices.com
-// PDF URL pattern: https://www.niftyindices.com/Index_Dashboard/Index%20Dashboard_MAR2026.pdf
+// PDF URL pattern: https://www.niftyindices.com/Index_Dashboard/Index_Dashboard_MAR2026.pdf (was "Index%20Dashboard_" until late 2026)
 //
 // Returns: { month, asOf, indices: [{name, category, returns:{1m,3m,1y,3y,5y}, risk:{vol,beta,corr,r2}, val:{pe,pb,dy}}] }
 //
@@ -344,7 +344,7 @@ function getPdfUrl(year, month) {
   // it) instead of the PDF. Verified live 2026-09-22: this www + %20-space
   // form resolves to the real application/pdf dashboard; the old form does
   // not. Matches the pattern already used by getFiPdfUrl() below.
-  return `https://www.niftyindices.com/Index_Dashboard/Index%20Dashboard_${MONTH_NAMES[month]}${year}.pdf`;
+  return `https://www.niftyindices.com/Index_Dashboard/Index_Dashboard_${MONTH_NAMES[month]}${year}.pdf`;
 }
 
 function getFiPdfUrl(year, month) {
