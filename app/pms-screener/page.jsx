@@ -1069,9 +1069,12 @@ function PMSScreenerInner() {
                                   the advanced filters panel control which optional periods show).
                                 */}
                                 <colgroup>
-                                    <col style={{ width: 36 }} />   {/* ⚖ compare */}
-                                    <col style={{ width: 200 }} />  {/* Strategy & Manager */}
-                                    <col style={{ width: 110 }} />  {/* AUM */}
+                                    {/* ⚖ compare */}
+                                    <col style={{ width: 36 }} />
+                                    {/* Strategy & Manager */}
+                                    <col style={{ width: 200 }} />
+                                    {/* AUM */}
+                                    <col style={{ width: 110 }} />
                                     {visibleReturnCols.map(c => <col key={c.key} style={{ width: 72 }} />)}
                                 </colgroup>
                                 <thead>
@@ -1180,6 +1183,26 @@ function PMSScreenerInner() {
                 {/* ── Grid View ── */}
                 {!loading && !error && viewMode === 'grid' && (
                     <>
+                        <div className="pms-grid-sort">
+                            <label htmlFor="pms-grid-sort-sel">Sort by</label>
+                            <select id="pms-grid-sort-sel" value={sortCol} onChange={e => handleSort(e.target.value)}>
+                                <option value="strategyName">Name</option>
+                                <option value="aum">AUM</option>
+                                <option value="ret1M">1M Return</option>
+                                <option value="ret3M">3M Return</option>
+                                <option value="ret1Y">1Y Return</option>
+                                <option value="ret3Y">3Y Return</option>
+                                <option value="ret5Y">5Y Return</option>
+                            </select>
+                            <button
+                                className="pms-grid-sort-dir"
+                                onClick={() => handleSort(sortCol)}
+                                title={sortDir === -1 ? 'Sorted highest to lowest — click to reverse' : 'Sorted lowest to highest — click to reverse'}
+                                aria-label="Reverse sort direction"
+                            >
+                                {sortDir === -1 ? '▼' : '▲'}
+                            </button>
+                        </div>
                         <div className="pms-grid-view">
                             {paginated.map(fund => {
                             const cluster = clusterFor(fund);

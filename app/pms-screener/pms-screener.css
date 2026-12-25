@@ -1978,6 +1978,38 @@
 }
 .gc-aum b { color: var(--pms-text); font-weight: 700; }
 
+/* ── Grid view sort control ── */
+.pms-grid-sort {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.pms-grid-sort label { font-size: .72rem; color: var(--pms-muted); font-weight: 600; }
+.pms-grid-sort select {
+  font-size: .76rem;
+  font-weight: 600;
+  color: var(--pms-text);
+  background: var(--pms-surface);
+  border: 1px solid var(--pms-border);
+  border-radius: 8px;
+  padding: 6px 10px;
+}
+.pms-grid-sort-dir {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  font-size: .76rem;
+  background: var(--pms-surface);
+  border: 1px solid var(--pms-border);
+  border-radius: 8px;
+  color: var(--g1);
+  cursor: pointer;
+}
+.pms-grid-sort-dir:hover { border-color: var(--g1); }
+
 /* ── Spotlight — Pro-gated most-consistent Top-Quartile pick ── */
 .pms-spotlight-gate {
   background: linear-gradient(145deg, #f1f8f1 0%, var(--s2) 40%, #e8f5e9 100%);
