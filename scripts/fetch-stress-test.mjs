@@ -183,7 +183,10 @@ async function upsertRecords(client, records) {
       const normStressAmc = normalizeAmc(r.MF_Name);
 
       const candidates = screenerList.filter(m => {
-        const catMatch = m.category === `Equity Scheme - ${targetCat}`;
+        // mf_screener has used both "Equity Scheme -" and "Equity Schemes -"
+        // prefixes across different sync periods; match either.
+        const catMatch = m.category === `Equity Scheme - ${targetCat}` ||
+          m.category === `Equity Schemes - ${targetCat}`;
         if (!catMatch) return false;
 
         const normScreenerAmc = normalizeAmc(m.amc);
