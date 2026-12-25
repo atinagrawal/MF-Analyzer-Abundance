@@ -183,6 +183,8 @@ export default function Footer({ variant = 'default', activePage, disclaimer }) 
           <span>·</span>
           <a href="/gold-silver-rates" style={{ color: 'inherit', textDecoration: 'none' }}>Gold &amp; Silver Rates</a>
           <span>·</span>
+          <a href="https://lendarc.getabundance.in/" target="_blank" rel="noopener noreferrer" style={{ color: 'inherit', textDecoration: 'none' }}>🏦 LendArc (Loans)</a>
+          <span>·</span>
           <a href="/laxmi-aarti" style={{ color: 'inherit', textDecoration: 'none' }}>🌸 लक्ष्मी आरती</a>
         </div>
 
