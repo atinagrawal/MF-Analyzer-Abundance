@@ -8,6 +8,12 @@ on:
   schedule:
     # 16th of every month, 05:00 UTC (10:30 AM IST), after APMI usually publishes the month.
     - cron: '0 5 16 * *'
+  # Lets the job be tested on its own branch before it is merged into main.
+  push:
+    branches: [claude/pms-inflows-graphic]
+    paths:
+      - '.github/workflows/pms-inflows-graphic.yml'
+      - 'scripts/pms-inflows/**'
   workflow_dispatch:
     inputs:
       start:
