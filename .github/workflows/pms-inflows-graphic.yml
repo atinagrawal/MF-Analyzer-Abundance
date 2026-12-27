@@ -35,7 +35,7 @@ permissions:
 jobs:
   build-graphic:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 35
 
     steps:
       - name: Checkout repository
@@ -55,7 +55,8 @@ jobs:
       - name: Download APMI VISTA dashboard data
         run: |
           mkdir -p out
-          curl -sS --fail --max-time 180 \
+          # APMI sends ~38 MB slowly (about 80 KB/s seen from GitHub runners), so allow up to 15 minutes.
+          curl -sS --fail --compressed --retry 2 --retry-delay 20 --max-time 900 \
             -A 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36' \
             -o out/dashboard.json \
             https://www.apmiindia.org/vistadashboard/api/dashboard
