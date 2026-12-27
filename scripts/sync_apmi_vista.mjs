@@ -376,9 +376,23 @@ async function run() {
   try {
     await client.query('BEGIN');
 
+    // 0. Vacate any normalized_slug a row in this batch is about to claim.
+    // When a provider re-registers under a new SEBI registration_no but keeps
+    // the same name (e.g. Sammaan, Vivriti), the disambiguation above moves
+    // the clean slug to the newer registration and suffixes the older one.
+    // Renaming existing rows to a temp placeholder first -- before the real
+    // upsert below runs -- means no incoming row can ever collide with a
+    // slug an existing row is only about to give up.
+    const providerValues = [...providersMap.values()];
+    const regNosInBatch = providerValues.map(p => p.registration_no);
+    await client.query(
+      `UPDATE pms_providers SET normalized_slug = 'tmp-' || registration_no
+       WHERE registration_no = ANY($1::text[])`,
+      [regNosInBatch]
+    );
+
     // 1. Upsert pms_providers in multi-row batches
     console.log(`[APMI VISTA Sync] Upserting ${providersMap.size} providers into pms_providers...`);
-    const providerValues = [...providersMap.values()];
     const PROVIDER_BATCH_SIZE = 50;
     for (let i = 0; i < providerValues.length; i += PROVIDER_BATCH_SIZE) {
       const batch = providerValues.slice(i, i + PROVIDER_BATCH_SIZE);
@@ -398,6 +412,7 @@ async function run() {
         ) VALUES ${valueClauses.join(', ')}
         ON CONFLICT (registration_no) DO UPDATE SET
           name = EXCLUDED.name,
+          normalized_slug = EXCLUDED.normalized_slug,
           status = EXCLUDED.status,
           latest_month = EXCLUDED.latest_month,
           latest_aum_cr = EXCLUDED.latest_aum_cr,

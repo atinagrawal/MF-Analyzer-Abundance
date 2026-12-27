@@ -146,13 +146,37 @@ async function run() {
       ALTER TABLE pms_provider_monthly_snapshots ALTER COLUMN disc_turnover_ratio TYPE NUMERIC(16, 4);
     `);
 
-    console.log('[3/3] Creating pms_sync_state table...');
+    console.log('[3/4] Creating pms_sync_state table...');
     await client.query(`
       CREATE TABLE IF NOT EXISTS pms_sync_state (
         key VARCHAR(50) PRIMARY KEY,
         value VARCHAR(255) NOT NULL,
         updated_at TIMESTAMPTZ DEFAULT NOW()
       );
+    `);
+
+    // When a provider re-registers under a new SEBI registration number but
+    // keeps the same name (e.g. Sammaan, Vivriti), sync_apmi_vista.mjs's
+    // slug-disambiguation reassigns the clean slug to the newer registration
+    // and suffixes the older one -- but the two rows land in different
+    // batched multi-row UPSERT statements, so the row claiming the clean
+    // slug can execute before the row vacating it, tripping the UNIQUE
+    // constraint mid-transaction even though the end state has no duplicate.
+    // Deferring the check to COMMIT time removes that statement-ordering
+    // dependency entirely.
+    console.log('[4/4] Making normalized_slug uniqueness deferrable...');
+    await client.query(`
+      DO $$
+      BEGIN
+        IF NOT EXISTS (
+          SELECT 1 FROM pg_constraint
+          WHERE conname = 'pms_providers_normalized_slug_key' AND condeferrable = true
+        ) THEN
+          ALTER TABLE pms_providers DROP CONSTRAINT IF EXISTS pms_providers_normalized_slug_key;
+          ALTER TABLE pms_providers ADD CONSTRAINT pms_providers_normalized_slug_key
+            UNIQUE (normalized_slug) DEFERRABLE INITIALLY DEFERRED;
+        END IF;
+      END $$;
     `);
 
     console.log('Migration completed successfully!');

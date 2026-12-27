@@ -1,104 +1,104 @@
 {
-  "latestMonth": "2026-08",
-  "asOfDate": "2026-10-08T07:52:01.162Z",
-  "totalProvidersActive": 510,
-  "totalIndustryRawAumCr": 4434347,
-  "totalIndustryPfEpfoAumCr": 3307609,
-  "totalIndustryCoreAumCr": 1126737,
-  "totalIndustryClients": 226046,
-  "totalIndustryEpfoClients": 206,
+  "latestMonth": "2026-11",
+  "asOfDate": "2026-12-27T07:50:48.018Z",
+  "totalProvidersActive": 528,
+  "totalIndustryRawAumCr": 4549725,
+  "totalIndustryPfEpfoAumCr": 3382562,
+  "totalIndustryCoreAumCr": 1167163,
+  "totalIndustryClients": 232885,
+  "totalIndustryEpfoClients": 208,
   "topProvidersCore": [
     {
       "name": "SBI FUNDS MANAGEMENT LIMITED",
       "registrationNo": "INP000000852",
-      "coreAumCr": 144048,
-      "rawAumCr": 1288868,
-      "aumPfEpfoCr": 1144821,
-      "clients": 1841,
-      "netFlowMonthCr": -2800.238
+      "coreAumCr": 146396,
+      "rawAumCr": 1327127,
+      "aumPfEpfoCr": 1180731,
+      "clients": 2248,
+      "netFlowMonthCr": 3670.5318
     },
     {
       "name": "Nippon Life India Asset Management Limited",
       "registrationNo": "INP000007085",
-      "coreAumCr": 92946,
-      "rawAumCr": 92946,
+      "coreAumCr": 97193,
+      "rawAumCr": 97193,
       "aumPfEpfoCr": 0,
-      "clients": 869,
-      "netFlowMonthCr": 8.27
+      "clients": 886,
+      "netFlowMonthCr": 15.46
     },
     {
       "name": "UTI ASSET MANAGEMENT COMPANY PVT LTD",
       "registrationNo": "INP000000860",
-      "coreAumCr": 90072,
-      "rawAumCr": 766879,
-      "aumPfEpfoCr": 676807,
+      "coreAumCr": 94335,
+      "rawAumCr": 786867,
+      "aumPfEpfoCr": 692532,
       "clients": 4,
-      "netFlowMonthCr": -1212.47158
-    },
-    {
-      "name": "KOTAK MAHINDRA ASSET MANAGEMENT COMPANY LTD",
-      "registrationNo": "INP000000837",
-      "coreAumCr": 49084,
-      "rawAumCr": 49084,
-      "aumPfEpfoCr": 0,
-      "clients": 1502,
-      "netFlowMonthCr": -13.93
+      "netFlowMonthCr": 3536.29
     },
     {
       "name": "DARASHAW & COMPANY LTD",
       "registrationNo": "INP000000431",
-      "coreAumCr": 48034,
-      "rawAumCr": 151178,
-      "aumPfEpfoCr": 103144,
-      "clients": 243,
-      "netFlowMonthCr": -0.26827
+      "coreAumCr": 49933,
+      "rawAumCr": 154374,
+      "aumPfEpfoCr": 104441,
+      "clients": 247,
+      "netFlowMonthCr": 4.7572
+    },
+    {
+      "name": "KOTAK MAHINDRA ASSET MANAGEMENT COMPANY LTD",
+      "registrationNo": "INP000000837",
+      "coreAumCr": 46760,
+      "rawAumCr": 46760,
+      "aumPfEpfoCr": 0,
+      "clients": 1488,
+      "netFlowMonthCr": 17.33
     }
   ],
   "topProvidersRaw": [
     {
       "name": "SBI FUNDS MANAGEMENT LIMITED",
       "registrationNo": "INP000000852",
-      "rawAumCr": 1288868,
-      "coreAumCr": 144048,
-      "aumPfEpfoCr": 1144821,
-      "clients": 1841,
-      "netFlowMonthCr": -2800.238
+      "rawAumCr": 1327127,
+      "coreAumCr": 146396,
+      "aumPfEpfoCr": 1180731,
+      "clients": 2248,
+      "netFlowMonthCr": 3670.5318
     },
     {
       "name": "UTI ASSET MANAGEMENT COMPANY PVT LTD",
       "registrationNo": "INP000000860",
-      "rawAumCr": 766879,
-      "coreAumCr": 90072,
-      "aumPfEpfoCr": 676807,
+      "rawAumCr": 786867,
+      "coreAumCr": 94335,
+      "aumPfEpfoCr": 692532,
       "clients": 4,
-      "netFlowMonthCr": -1212.47158
+      "netFlowMonthCr": 3536.29
     },
     {
       "name": "HDFC ASSET MANAGEMENT COMPANY LIMITED",
       "registrationNo": "INP000000506",
-      "rawAumCr": 685380,
-      "coreAumCr": 6741,
-      "aumPfEpfoCr": 678639,
-      "clients": 238,
-      "netFlowMonthCr": 4945.59
+      "rawAumCr": 695841,
+      "coreAumCr": 7255,
+      "aumPfEpfoCr": 688586,
+      "clients": 254,
+      "netFlowMonthCr": 3554.64
     },
     {
       "name": "Aditya Birla Sun Life AMC Limited",
       "registrationNo": "INP000000597",
-      "rawAumCr": 658188,
-      "coreAumCr": 3037,
-      "aumPfEpfoCr": 655151,
-      "clients": 2577,
-      "netFlowMonthCr": -850.96919
+      "rawAumCr": 674306,
+      "coreAumCr": 3045,
+      "aumPfEpfoCr": 671261,
+      "clients": 2510,
+      "netFlowMonthCr": 3329.31912
     },
     {
       "name": "DARASHAW & COMPANY LTD",
       "registrationNo": "INP000000431",
-      "rawAumCr": 151178,
-      "coreAumCr": 48034,
-      "aumPfEpfoCr": 103144,
-      "clients": 243,
-      "netFlowMonthCr": -0.26827
+      "rawAumCr": 154374,
+      "coreAumCr": 49933,
+      "aumPfEpfoCr": 104441,
+      "clients": 247,
+      "netFlowMonthCr": 4.7572
     }
   ]
 }
