@@ -2124,9 +2124,15 @@ async function extractMultiStrategyFactsheetData(pdfUrl, strategyNames, meta = n
     throw new Error('Gemini response was not valid JSON');
   }
 
+  // Despite the prompt's documented { "strategies": [...] } shape, Gemini
+  // sometimes returns the bare array directly instead -- verified live
+  // against Sundaram's November 2026 PDF, which came back as valid JSON
+  // with real, correct data, just as a top-level array. Accept either
+  // shape rather than silently discarding a good extraction.
+  const list = Array.isArray(raw) ? raw : raw?.strategies;
   const result = new Map();
-  if (Array.isArray(raw?.strategies)) {
-    for (const entry of raw.strategies) {
+  if (Array.isArray(list)) {
+    for (const entry of list) {
       if (!entry || typeof entry.strategyName !== 'string') continue;
       const cleaned = validateAndCleanExtraction(entry);
       if (cleaned) {
