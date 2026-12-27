@@ -1,0 +1,86 @@
+name: Monthly PMS Net-Inflows Graphic (APMI VISTA)
+
+# Builds the branded "PMS net inflows" infographic from APMI VISTA's public dashboard
+# data and uploads the PNG, metrics.json and a per-manager CSV as a workflow artifact.
+# Read-only: it writes nothing to the database, R2 or the repository, and deploys nothing.
+
+on:
+  schedule:
+    # 16th of every month, 05:00 UTC (10:30 AM IST), after APMI usually publishes the month.
+    - cron: '0 5 16 * *'
+  workflow_dispatch:
+    inputs:
+      start:
+        description: 'Start month YYYY-MM (blank = 12 months before the latest month)'
+        required: false
+        default: ''
+      end:
+        description: 'End month YYYY-MM (blank = latest month published)'
+        required: false
+        default: ''
+      drawdown_month:
+        description: 'Month for the one-month return panel, YYYY-MM (optional)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  build-graphic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install renderer dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq fonts-inter libcairo2
+          pip install --quiet cairosvg pillow
+
+      - name: Download APMI VISTA dashboard data
+        run: |
+          mkdir -p out
+          curl -sS --fail --max-time 180 \
+            -A 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36' \
+            -o out/dashboard.json \
+            https://www.apmiindia.org/vistadashboard/api/dashboard
+          ls -la out/dashboard.json
+
+      - name: List payload fields (for checking flow field names)
+        run: python3 scripts/pms-inflows/pms_inflows_analyze.py out/dashboard.json --list-fields
+
+      - name: Analyze net inflows
+        env:
+          START: ${{ inputs.start }}
+          END: ${{ inputs.end }}
+          DD: ${{ inputs.drawdown_month }}
+        run: |
+          ARGS=""
+          [ -n "$START" ] && ARGS="$ARGS --start $START"
+          [ -n "$END" ] && ARGS="$ARGS --end $END"
+          [ -n "$DD" ] && ARGS="$ARGS --drawdown-month $DD"
+          python3 scripts/pms-inflows/pms_inflows_analyze.py out/dashboard.json $ARGS \
+            --out out/metrics.json --csv out/managers.csv
+
+      - name: Render infographic
+        run: python3 scripts/pms-inflows/render_infographic.py out/metrics.json out/pms-inflows.png --svg out/pms-inflows.svg
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pms-inflows-${{ github.run_number }}
+          path: |
+            out/pms-inflows.png
+            out/pms-inflows.svg
+            out/metrics.json
+            out/managers.csv
+          retention-days: 30
