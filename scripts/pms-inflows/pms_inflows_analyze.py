@@ -13,8 +13,8 @@ Usage:
 
 Method (printed into the graphic's footer):
   * Core AUM = grandTotalAum minus PF/EPFO mandates. Universe = managers present in both
-    months with core AUM >= MIN_AUM at both ends, >= MIN_CLIENTS clients, average ticket
-    <= MAX_TICKET Cr, PF share <= 50% and PMS (disc + non-disc + co-investment) >= 50% of AUM.
+    months with core AUM >= MIN_AUM at both ends, >= MIN_CLIENTS clients at the end, average
+    ticket <= MAX_TICKET Cr, PF share <= 50% and advisory share <= 50% of AUM.
   * Net inflow = sum over the months after START up to END of the monthly net flows
     (discretionary + non-discretionary + co-investment, whichever the payload carries).
   * Inflow % = net inflow / core AUM in START month.
@@ -89,9 +89,9 @@ def detect_flow_keys(sample_keys):
         return [k for k in keys if pred(low[k])]
 
     net_month = find(lambda k: "net" in k and "month" in k and "fy" not in k)
-    disc = [k for k in net_month if k.startswith("disc")]
-    nd = [k for k in net_month if k.startswith("nd") or "nondisc" in k]
-    coinv = [k for k in net_month if "coinv" in k]
+    disc = [k for k in net_month if low[k].startswith("disc")]
+    nd = [k for k in net_month if low[k].startswith("nd") or "nondisc" in low[k]]
+    coinv = [k for k in net_month if "coinv" in low[k]]
     return {"disc": disc, "nd": nd, "coinv": coinv}
 
 
@@ -159,15 +159,25 @@ def main():
     per_month = {mid: by_reg(mid) for mid in span}
 
     rows = []
+    excluded = []
     for reg, ps in S.items():
         pe = E.get(reg)
         if not reg or pe is None:
             continue
         c0, c1 = core(ps), core(pe)
-        ok = (c0["aum"] >= MIN_AUM and c1["aum"] >= MIN_AUM and c0["clients"] >= MIN_CLIENTS and c1["clients"] >= MIN_CLIENTS
+        adv = n0(pe.get("advisoryAum"))
+        ok = (c0["aum"] >= MIN_AUM and c1["aum"] >= MIN_AUM and c1["clients"] >= MIN_CLIENTS
               and c1["aum"] / c1["clients"] <= MAX_TICKET
-              and c1["pf"] <= 0.5 * c1["grand"] and c1["pms"] >= 0.5 * c1["grand"])
+              and c1["pf"] <= 0.5 * c1["grand"] and adv <= 0.5 * c1["grand"])
         if not ok:
+            if max(c0["aum"], c1["aum"]) >= MIN_AUM:
+                why = []
+                if c0["aum"] < MIN_AUM or c1["aum"] < MIN_AUM: why.append("aum<min")
+                if c1["clients"] < MIN_CLIENTS: why.append("clients<min")
+                if c1["clients"] and c1["aum"] / c1["clients"] > MAX_TICKET: why.append("ticket>max")
+                if c1["pf"] > 0.5 * c1["grand"]: why.append("pf-heavy")
+                if adv > 0.5 * c1["grand"]: why.append("advisory-led")
+                excluded.append((reg, pe.get("name"), round(c0["aum"]), round(c1["aum"]), int(c0["clients"]), int(c1["clients"]), ";".join(why)))
             continue
         monthly = []
         for mid in span:
@@ -254,6 +264,10 @@ def main():
     print(f"wrote {a.out}: {len(rows)} managers, top {top_n} = {out['top_share_pct']}% of ₹{round(total):,} Cr")
 
     if a.csv:
+        with open(a.csv.replace(".csv", "_excluded.csv"), "w", newline="") as f:
+            w = csv.writer(f)
+            w.writerow(["registration_no", "name", "aum_start", "aum_end", "clients_start", "clients_end", "reason"])
+            w.writerows(excluded)
         with open(a.csv, "w", newline="") as f:
             w = csv.writer(f)
             w.writerow(["rank", "registration_no", "name", "aum_start", "aum_end", "net_inflow", "inflow_pct",

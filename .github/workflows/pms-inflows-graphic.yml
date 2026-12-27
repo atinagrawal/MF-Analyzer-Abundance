@@ -78,8 +78,33 @@ jobs:
           python3 scripts/pms-inflows/pms_inflows_analyze.py out/dashboard.json $ARGS \
             --out out/metrics.json --csv out/managers.csv
 
+      - name: Print results to the log
+        run: |
+          python3 - <<'PY'
+          import json, csv
+          m = json.load(open("out/metrics.json"))
+          m.pop("concentration_curve", None)
+          print(json.dumps(m, indent=1, ensure_ascii=False))
+          print("--- top 25 managers ---")
+          for i, r in enumerate(csv.reader(open("out/managers.csv"))):
+              if i > 25: break
+              print(" | ".join(r))
+          print("--- excluded with AUM >= 500 Cr ---")
+          for r in csv.reader(open("out/managers_excluded.csv")):
+              if r[0] == "registration_no" or max(float(r[2]), float(r[3])) >= 500:
+                  print(" | ".join(r))
+          PY
+
       - name: Render infographic
         run: python3 scripts/pms-inflows/render_infographic.py out/metrics.json out/pms-inflows.png --svg out/pms-inflows.svg
+
+      - name: Print a small preview of the image (base64 JPEG)
+        run: |
+          python3 -c "
+          from PIL import Image; import base64, io
+          im = Image.open('out/pms-inflows.png').convert('RGB').resize((1080, 1350))
+          b = io.BytesIO(); im.save(b, 'JPEG', quality=70)
+          print('PREVIEW_B64_START'); print(base64.b64encode(b.getvalue()).decode()); print('PREVIEW_B64_END')"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
