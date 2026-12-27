@@ -31,8 +31,7 @@ import sys
 MIN_AUM = 100.0      # Rs Cr, both ends
 MIN_CLIENTS = 50
 MAX_TICKET = 25.0    # Rs Cr per client
-TOP_SHARE = 0.90     # pick the smallest N whose cumulative share of net inflow reaches this
-MAX_TOP = 10
+TOP_N = 9            # managers shown in the table (override with --top)
 
 NAME_OVERRIDES = {
     # registrationNo: display name. Keeps names short and avoids the word "advisor".
@@ -115,6 +114,7 @@ def main():
     ap.add_argument("--start")
     ap.add_argument("--end")
     ap.add_argument("--drawdown-month")
+    ap.add_argument("--top", type=int, default=TOP_N)
     ap.add_argument("--list-fields", action="store_true")
     ap.add_argument("--out", default="metrics.json")
     ap.add_argument("--csv", default=None)
@@ -154,6 +154,19 @@ def main():
 
     def by_reg(mid):
         return {(p.get("registrationNo") or "").strip(): p for p in months[mid]["report"]["providerDetails"]}
+
+    if not a.drawdown_month:
+        # pick the month in the window with the lowest median reported 1-month return
+        worst = None
+        for mid in span:
+            rs = [reported(p.get("return1Month")) for p in months[mid]["report"]["providerDetails"]]
+            rs = [x for x in rs if x is not None]
+            if len(rs) >= 20:
+                med = statistics.median(rs)
+                if worst is None or med < worst[1]:
+                    worst = (mid, med)
+        if worst and worst[1] < 0:
+            a.drawdown_month = worst[0]
 
     S, E = by_reg(start), by_reg(end)
     per_month = {mid: by_reg(mid) for mid in span}
@@ -198,12 +211,7 @@ def main():
 
     rows.sort(key=lambda r: r["inflow"], reverse=True)
     total = sum(r["inflow"] for r in rows)
-    cum, top_n = 0.0, MAX_TOP
-    for i, r in enumerate(rows):
-        cum += r["inflow"]
-        if total > 0 and cum / total >= TOP_SHARE:
-            top_n = min(i + 1, MAX_TOP)
-            break
+    top_n = min(a.top, len(rows))
     top, rest = rows[:top_n], rows[top_n:]
     top_in = sum(r["inflow"] for r in top)
     rest_in = total - top_in

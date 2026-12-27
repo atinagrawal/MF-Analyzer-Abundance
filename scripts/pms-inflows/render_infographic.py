@@ -139,28 +139,38 @@ def build(m):
         s.text(W - M - 75, 61.5, "DRAFT · REVIEW", size=13, weight=700, fill="#8A6D12", anchor="middle", ls=1.2)
 
     n, share = m["top_n"], m["top_share_pct"]
-    s.rich(M, 140, [(f"{n} PMS managers took ", 800, C["ink"]), (f"{share}%", 800, C["mid"])], size=60)
-    s.rich(M, 208, [("of the new money.", 800, C["ink"])], size=60)
-
     total = m["top_inflow_cr"] + m["rest_inflow_cr"]
     others = m["universe_count"] - n
-    s.rich(M, 254, [("About ", 400, C["muted"]), (f"₹{fmt_in(round(total, -2))} Cr", 700, C["ink"]),
-                    (f" of net client money went into {m['universe_count']} PMS managers.", 400, C["muted"])], size=22)
-    s.rich(M, 284, [("The other ", 400, C["muted"]), (f"{others}", 700, C["ink"]),
-                    (" together added just ", 400, C["muted"]),
-                    (f"{m['rest_aum_add_pct']}%", 700, C["red"]), (" to their AUM.", 400, C["muted"])], size=22)
+    rest_neg = m["rest_inflow_cr"] < 0
+    if rest_neg:
+        s.rich(M, 140, [(f"{n} PMS managers took ", 800, C["ink"]), ("more", 800, C["mid"])], size=60)
+        s.rich(M, 208, [("than all the new money.", 800, C["ink"])], size=60)
+    else:
+        s.rich(M, 140, [(f"{n} PMS managers took ", 800, C["ink"]), (f"{share}%", 800, C["mid"])], size=60)
+        s.rich(M, 208, [("of the new money.", 800, C["ink"])], size=60)
+    s.rich(M, 254, [("Net client money into " + f"{m['universe_count']} PMS managers: ", 400, C["muted"]),
+                    (f"₹{fmt_in(round(total, -2))} Cr", 700, C["ink"]), (".", 400, C["muted"])], size=22)
+    if rest_neg:
+        s.rich(M, 284, [("The other ", 400, C["muted"]), (f"{others}", 700, C["ink"]),
+                        (" together saw ", 400, C["muted"]), (f"₹{fmt_in(-m['rest_inflow_cr'])} Cr", 700, C["red"]),
+                        (" more leave than come in.", 400, C["muted"])], size=22)
+    else:
+        s.rich(M, 284, [("The other ", 400, C["muted"]), (f"{others}", 700, C["ink"]),
+                        (" together added just ", 400, C["muted"]),
+                        (f"{m['rest_aum_add_pct']}%", 700, C["red"]), (" to their AUM.", 400, C["muted"])], size=22)
 
     # ---------- Concentration bar ----------
     y0 = 318
     s.text(M, y0, f"TOP {n}  ·  ₹{fmt_in(m['top_inflow_cr'])} CR", size=13, weight=700, fill=C["forest"], ls=1.4)
-    s.text(W - M, y0, f"OTHER {others}  ·  ~₹{fmt_in(round(m['rest_inflow_cr'], -2))} CR", size=13, weight=700,
-           fill=C["faint"], anchor="end", ls=1.4)
+    s.text(W - M, y0, f"OTHER {others}  ·  {'−' if rest_neg else '~'}₹{fmt_in(abs(round(m['rest_inflow_cr'], -2)))} CR{' NET OUT' if rest_neg else ''}",
+           size=13, weight=700, fill=C["red"] if rest_neg else C["faint"], anchor="end", ls=1.4)
     bx, bw, by, bh = M, W - 2 * M, y0 + 12, 44
+    gross = max(total, m["top_inflow_cr"])  # when the rest is net negative, scale to the top group's inflow
     s.rect(bx, by, bw, bh, C["grey"], rx=8)
     shades = [C["forest"], C["mid"], "#52954A", "#68A447", "#7CAF42", C["leaf"], "#A9C55A", "#BCD27A", "#CEDD9B"]
     x = bx
     for i, t in enumerate(m["top"]):
-        w_ = bw * t["inflow"] / total
+        w_ = bw * max(t["inflow"], 0) / gross
         s.rect(x, by, w_, bh, shades[i % len(shades)], rx=8 if i == 0 else 0)
         short = t["name"].split()[0]
         if text_w(short, 13, 600) + 10 < w_:
@@ -168,8 +178,9 @@ def build(m):
                    fill="#FFFFFF" if i < 5 else C["ink"], anchor="middle")
         s.line(x + w_, by, x + w_, by + bh, C["bg"], 2)
         x += w_
-    s.text(bx, by + bh + 22, "Each block is one manager's share of all net inflows. The grey sliver is everyone else.",
-           size=13.5, fill=C["faint"])
+    s.text(bx, by + bh + 22, "Each block is one manager's net inflow." + (
+        " The rest saw net outflows, so the bar shows the top group alone." if rest_neg else " The grey sliver is everyone else."),
+        size=13.5, fill=C["faint"])
 
     # ---------- The nine ----------
     ty = 440
@@ -251,7 +262,7 @@ def build(m):
     fy = 1250
     method = m.get("method") or (
         "Source: SEBI monthly PMS reports (APMI VISTA). Universe: PMS with AUM above ₹100 Cr at both ends, 50+ clients, "
-        "ticket up to ₹25 Cr; PF-heavy houses and houses where PMS is a minority of AUM excluded. Net inflow = "
+        "ticket up to ₹25 Cr; PF-heavy and advisory-led houses excluded. Net inflow = "
         "discretionary + non-discretionary + co-investment net flows. Returns as reported to SEBI, not audited. "
         "Past performance may or may not be sustained in future. For information only, not investment advice or a "
         "recommendation of any portfolio manager. Investments in securities are subject to market risks.")
