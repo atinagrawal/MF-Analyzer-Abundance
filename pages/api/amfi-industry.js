@@ -179,6 +179,10 @@ function parseNum(str) {
 function isNumToken(str) {
   return /^-+$/.test(str) || /^-?[\d,]*\.?\d+$/.test(str);
 }
+// Row numbers and subtotal notes: "iv", "(i+ii+iii)"
+function isRomanRef(str) {
+  return /^\(?[ivxlcdm]+(\s*\+\s*[ivxlcdm]+)*\)?$/i.test(str.trim());
+}
 function toRow(vals) {
   return {
     schemes:    parseNum(vals[0]),
@@ -256,10 +260,12 @@ function parseCategories(chunks) {
   let idx = 0;
   while (idx < chunks.length) {
     const label = chunks[idx];
-    if (!/[a-z]/i.test(label) || /^[ivxlcdm]+$/i.test(label)) { idx++; continue; }
+    if (!/[a-z]/i.test(label) || isRomanRef(label)) { idx++; continue; }
 
     const vals = [];
     let j = idx + 1;
+    // Older reports print a subtotal's label and its "(i+ii+...)" note as two chunks
+    while (j < chunks.length && isRomanRef(chunks[j])) j++;
     while (vals.length < 7 && j < chunks.length && isNumToken(chunks[j])) vals.push(chunks[j++]);
 
     if (vals.length < 6) {

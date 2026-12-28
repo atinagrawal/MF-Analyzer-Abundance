@@ -17,7 +17,7 @@ jobs:
           echo "export { parseCategories, sendSuccess, extractPdfChunks };" >> /tmp/t/mod.mjs
           cat > /tmp/t/run.mjs <<'JS'
           import { parseCategories, sendSuccess, extractPdfChunks } from './mod.mjs';
-          for (const [mon, year] of [['nov',2026],['oct',2026],['sep',2026],['aug',2026],['jul',2026],['jun',2026],['dec',2025]]) {
+          for (const [mon, year] of [['nov',2026],['oct',2026],['sep',2026],['aug',2026],['jul',2026],['jun',2026],['may',2026],['apr',2026],['mar',2026],['feb',2026],['jan',2026],['dec',2025],['nov',2025]]) {
             const r = await fetch(`https://portal.amfiindia.com/spages/am${mon}${year}repo.pdf`, { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; AbundanceMFCalc/1.0)' } });
             if (!r.ok) { console.log(mon, year, 'HTTP', r.status); continue; }
             const chunks = extractPdfChunks(Buffer.from(await r.arrayBuffer()).toString('binary'));
