@@ -3,8 +3,9 @@
  * Parses AMFI Monthly Report PDF using zlib + TJ operator parsing.
  *
  * Future-proofing: any category row found in the PDF that is NOT in
- * KNOWN_CATS is captured in `unknownCategories` in the response,
- * so new SEBI-introduced categories surface without breaking anything.
+ * CAT_DEFS is still counted under its section's fund type, and is also
+ * listed in `unknownCategories`, so new SEBI categories surface without
+ * breaking the totals. Totals come from the report's own Grand Total row.
  *
  * Query: ?month=feb&year=2026  (defaults to latest available)
  */
@@ -42,66 +43,155 @@ function parseDateParam(date) {
   return null;
 }
 
-const KNOWN_CATS = new Map([
-  ['Overnight Fund',                                   { key: 'overnightFund',      type: 'debt'     }],
-  ['Liquid Fund',                                      { key: 'liquidFund',         type: 'debt'     }],
-  ['Ultra Short Duration Fund',                        { key: 'ultraShortDuration', type: 'debt'     }],
-  ['Low Duration Fund',                                { key: 'lowDuration',        type: 'debt'     }],
-  ['Money Market Fund',                                { key: 'moneyMarket',        type: 'debt'     }],
-  ['Short Duration Fund',                              { key: 'shortDuration',      type: 'debt'     }],
-  ['Medium Duration Fund',                             { key: 'mediumDuration',     type: 'debt'     }],
-  ['Medium to Long Duration Fund',                     { key: 'mediumToLong',       type: 'debt'     }],
-  ['Long Duration Fund',                               { key: 'longDuration',       type: 'debt'     }],
-  ['Dynamic Bond Fund',                                { key: 'dynamicBond',        type: 'debt'     }],
-  ['Corporate Bond Fund',                              { key: 'corporateBond',      type: 'debt'     }],
-  ['Credit Risk Fund',                                 { key: 'creditRisk',         type: 'debt'     }],
-  ['Banking and PSU Fund',                             { key: 'bankingPSU',         type: 'debt'     }],
-  ['Gilt Fund',                                        { key: 'gilt',               type: 'debt'     }],
-  ['Gilt Fund with 10 year constant duration',         { key: 'gilt10yr',           type: 'debt'     }],
-  ['Floater Fund',                                     { key: 'floater',            type: 'debt'     }],
-  ['Multi Cap Fund',                                   { key: 'multiCap',           type: 'equity'   }],
-  ['Large Cap Fund',                                   { key: 'largeCap',           type: 'equity'   }],
-  ['Large & Mid Cap Fund',                             { key: 'largeMidCap',        type: 'equity'   }],
-  ['Mid Cap Fund',                                     { key: 'midCap',             type: 'equity'   }],
-  ['Small Cap Fund',                                   { key: 'smallCap',           type: 'equity'   }],
-  ['Dividend Yield Fund',                              { key: 'dividendYield',      type: 'equity'   }],
-  ['Value Fund/Contra Fund',                           { key: 'valueContra',        type: 'equity'   }],
-  ['Focused Fund',                                     { key: 'focusedFund',        type: 'equity'   }],
-  ['Sectoral/Thematic Funds',                          { key: 'sectoralThematic',   type: 'equity'   }],
-  ['ELSS',                                             { key: 'elss',               type: 'equity'   }],
-  ['Flexi Cap Fund',                                   { key: 'flexiCap',           type: 'equity'   }],
-  ['Conservative Hybrid Fund',                         { key: 'conservativeHybrid', type: 'hybrid'   }],
-  ['Balanced Hybrid Fund/Aggressive Hybrid Fund',      { key: 'aggressiveHybrid',   type: 'hybrid'   }],
-  ['Dynamic Asset Allocation/Balanced Advantage Fund', { key: 'balancedAdvantage',  type: 'hybrid'   }],
-  ['Multi Asset Allocation Fund',                      { key: 'multiAsset',         type: 'hybrid'   }],
-  ['Arbitrage Fund',                                   { key: 'arbitrage',          type: 'hybrid'   }],
-  ['Equity Savings Fund',                              { key: 'equitySavings',      type: 'hybrid'   }],
-  ['Retirement Fund',                                  { key: 'retirementFund',     type: 'solution' }],
-  ['Childrens Fund',                                   { key: 'childrensFund',      type: 'solution' }],
-  ['Index Funds',                                      { key: 'indexFunds',         type: 'passive'  }],
-  ['GOLD ETF',                                         { key: 'goldETF',            type: 'passive'  }],
-  ['Other ETFs',                                       { key: 'otherETFs',          type: 'passive'  }],
-  ['Fund of funds investing overseas',                 { key: 'fofOverseas',        type: 'passive'  }],
-]);
+/*
+ * Category map. AMFI changed the report layout from the Aug 2026 report:
+ * SEBI's new category names, Value/Contra and Sectoral/Thematic split,
+ * Life Cycle funds added, and Index Funds / ETFs split into sub-rows.
+ * Both the old and the new labels are listed here. Labels are matched after
+ * normalize(). A "section:label" entry wins over a plain "label" entry, for
+ * labels that AMFI uses in more than one section (e.g. "Sectoral Fund").
+ *
+ * Any row that is not listed is still counted (keyed by its section) and is
+ * also reported in `unknownCategories`, so totals stay right if AMFI renames
+ * a category again.
+ */
+const CAT_DEFS = [
+  // ── Debt: old names, then new names ──
+  ['Overnight Fund',                                   'overnightFund',      'debt'],
+  ['Liquid Fund',                                      'liquidFund',         'debt'],
+  ['Ultra Short Duration Fund',                        'ultraShortDuration', 'debt'],
+  ['Low Duration Fund',                                'lowDuration',        'debt'],
+  ['Money Market Fund',                                'moneyMarket',        'debt'],
+  ['Short Duration Fund',                              'shortDuration',      'debt'],
+  ['Medium Duration Fund',                             'mediumDuration',     'debt'],
+  ['Medium to Long Duration Fund',                     'mediumToLong',       'debt'],
+  ['Long Duration Fund',                               'longDuration',       'debt'],
+  ['Dynamic Bond Fund',                                'dynamicBond',        'debt'],
+  ['Corporate Bond Fund',                              'corporateBond',      'debt'],
+  ['Credit Risk Fund',                                 'creditRisk',         'debt'],
+  ['Banking and PSU Fund',                             'bankingPSU',         'debt'],
+  ['Gilt Fund',                                        'gilt',               'debt'],
+  ['Gilt Fund with 10 year constant duration',         'gilt10yr',           'debt'],
+  ['Floater Fund',                                     'floater',            'debt'],
+  ['Ultra Short Term Fund',                            'ultraShortTerm',     'debt'],
+  ['Ultra Short to Short Term Fund',                   'ultraShortToShortTerm', 'debt'],
+  ['Short Term Fund',                                  'shortTerm',          'debt'],
+  ['Medium Term Fund',                                 'mediumTerm',         'debt'],
+  ['Medium to Long Term Fund',                         'mediumToLongTerm',   'debt'],
+  ['Long Term Fund',                                   'longTerm',           'debt'],
+  ['Dynamic Term Fund',                                'dynamicTerm',        'debt'],
+  ['Banking and PSU Debt Fund',                        'bankingPSU',         'debt'],
+  ['10-year Constant Maturity Gilt Fund',              'gilt10yr',           'debt'],
+  ['Floating Interest Rates Fund',                     'floater',            'debt'],
+  ['debt:Sectoral Fund',                               'debtSectoral',       'debt'],
+  // ── Equity ──
+  ['Multi Cap Fund',                                   'multiCap',           'equity'],
+  ['Large Cap Fund',                                   'largeCap',           'equity'],
+  ['Large & Mid Cap Fund',                             'largeMidCap',        'equity'],
+  ['Mid Cap Fund',                                     'midCap',             'equity'],
+  ['Small Cap Fund',                                   'smallCap',           'equity'],
+  ['Dividend Yield Fund',                              'dividendYield',      'equity'],
+  ['Value Fund/Contra Fund',                           'valueContra',        'equity'],
+  ['Value Fund',                                       'valueFund',          'equity'],
+  ['Contra Fund',                                      'contraFund',         'equity'],
+  ['Focused Fund',                                     'focusedFund',        'equity'],
+  ['Sectoral/Thematic Funds',                          'sectoralThematic',   'equity'],
+  ['equity:Sectoral Fund',                             'sectoralFund',       'equity'],
+  ['Thematic Fund',                                    'thematicFund',       'equity'],
+  ['ELSS',                                             'elss',               'equity'],
+  ['ELSS- Tax Saver Fund',                             'elss',               'equity'],
+  ['Flexi Cap Fund',                                   'flexiCap',           'equity'],
+  // ── Hybrid ──
+  ['Conservative Hybrid Fund',                         'conservativeHybrid', 'hybrid'],
+  ['Balanced Hybrid Fund/Aggressive Hybrid Fund',      'aggressiveHybrid',   'hybrid'],
+  ['Balanced Hybrid Fund',                             'balancedHybrid',     'hybrid'],
+  ['Aggressive Hybrid Fund',                           'aggressiveHybrid',   'hybrid'],
+  ['Dynamic Asset Allocation/Balanced Advantage Fund', 'balancedAdvantage',  'hybrid'],
+  ['Balanced Advantage Fund/ Dynamic Asset Allocation','balancedAdvantage',  'hybrid'],
+  ['Multi Asset Allocation Fund',                      'multiAsset',         'hybrid'],
+  ['Arbitrage Fund',                                   'arbitrage',          'hybrid'],
+  ['Equity Savings Fund',                              'equitySavings',      'hybrid'],
+  // ── Solution oriented / Life cycle ──
+  ['Retirement Fund',                                  'retirementFund',     'solution'],
+  ['Childrens Fund',                                   'childrensFund',      'solution'],
+  ["Childrens' Fund",                                  'childrensFund',      'solution'],
+  ['Life Cycle Fund with Maturity of 5 Years',         'lifeCycle5y',        'solution'],
+  ['Life Cycle Fund with Maturity of 10 Years',        'lifeCycle10y',       'solution'],
+  ['Life Cycle Fund with Maturity of 15 Years',        'lifeCycle15y',       'solution'],
+  ['Life Cycle Fund with Maturity of 20 Years',        'lifeCycle20y',       'solution'],
+  ['Life Cycle Fund with Maturity of 25 Years',        'lifeCycle25y',       'solution'],
+  ['Life Cycle Fund with Maturity of 30 Years',        'lifeCycle30y',       'solution'],
+  // ── Passive: old "Other Schemes" rows, then new Index / ETF / FoF rows ──
+  ['Index Funds',                                      'indexFunds',         'passive'],
+  ['GOLD ETF',                                         'goldETF',            'passive'],
+  ['Other ETFs',                                       'otherETFs',          'passive'],
+  ['Fund of funds investing overseas',                 'fofOverseas',        'passive'],
+  ['index:Equity Funds',                               'indexEquity',        'passive'],
+  ['index:Debt Funds',                                 'indexDebt',          'passive'],
+  ['index:Hybrid Fund',                                'indexHybrid',        'passive'],
+  ['Equity ETF',                                       'equityETF',          'passive'],
+  ['Debt ETF',                                         'debtETF',            'passive'],
+  ['Hybrid ETF',                                       'hybridETF',          'passive'],
+  ['Silver ETF',                                       'silverETF',          'passive'],
+  ['Other ETF',                                        'otherETFs',          'passive'],
+  ['ETFs investing overseas',                          'etfOverseas',        'passive'],
+];
 
-// Section headers and subtotals — not fund categories
-const STRUCTURAL_LABELS = new Set([
-  'Open ended Schemes','Close Ended Schemes','Interval Schemes',
-  'Income/Debt Oriented Schemes','Growth/Equity Oriented Schemes',
-  'Hybrid Schemes','Solution Oriented Schemes','Other Schemes',
-  'Sub Total - I','Sub Total - II','Sub Total - III','Sub Total - IV','Sub Total - V',
-  'Sub Total (i+ii)','Sub Total (i+ii+iii+iv)',
-  'Total A-Open ended Schemes','Total B -Close ended Schemes',
-  'Total C Interval Schemes','Grand Total',
-  'Fund of Funds Scheme (Domestic) **',
-  'A','B','C','I','II','III','IV','V',
-  'i','ii','iii','iv','v','vi','vii','viii','ix','x','xi','xii',
-  'xiii','xiv','xv','xvi','Sr','Scheme Name',
-]);
+function normalize(label) {
+  return String(label).toLowerCase().replace(/[^a-z0-9&]+/g, ' ').trim();
+}
+
+const CAT_MAP = new Map(CAT_DEFS.map(([label, key, type]) => {
+  const i = label.indexOf(':');
+  const norm = i > 0 && /^(debt|equity|index)$/.test(label.slice(0, i))
+    ? label.slice(0, i) + ':' + normalize(label.slice(i + 1))
+    : normalize(label);
+  return [norm, { key, type }];
+}));
+
+/* Section headers (text rows with no figures) → section id and fund type */
+function detectSection(label) {
+  const n = normalize(label);
+  if (/^close ended/.test(n))                          return 'closed';
+  if (/^interval/.test(n))                             return 'interval';
+  if (/fund of funds scheme domestic/.test(n))         return 'fofDomestic';
+  if (/^(income )?debt( oriented)? schemes/.test(n))   return 'debt';
+  if (/^(growth )?(equity|growth)( oriented)? schemes/.test(n)) return 'equity';
+  if (/^hybrid schemes/.test(n))                       return 'hybrid';
+  if (/^life cycle funds?$/.test(n))                   return 'lifecycle';
+  if (/^solution oriented schemes/.test(n))            return 'solution';
+  if (/^index funds$/.test(n))                         return 'index';
+  if (/^exchange traded funds/.test(n))                return 'etf';
+  if (/^overseas fund of funds/.test(n))               return 'fof';
+  if (/^other schemes/.test(n))                        return 'other';
+  return null;
+}
+const SECTION_TYPE = {
+  debt: 'debt', equity: 'equity', hybrid: 'hybrid',
+  lifecycle: 'solution', solution: 'solution',
+  index: 'passive', etf: 'passive', fof: 'passive', other: 'passive',
+};
 
 function parseNum(str) {
-  if (!str || str === '-' || str === '--') return 0;
+  if (!str || /^-+$/.test(str)) return 0;
   return parseFloat(str.replace(/,/g, '')) || 0;
+}
+function isNumToken(str) {
+  return /^-+$/.test(str) || /^-?[\d,]*\.?\d+$/.test(str);
+}
+function toRow(vals) {
+  return {
+    schemes:    parseNum(vals[0]),
+    folios:     parseNum(vals[1]),
+    inflow:     parseNum(vals[2]),
+    redemption: parseNum(vals[3]),
+    netFlow:    parseNum(vals[4]),
+    aum:        parseNum(vals[5]),
+    avgAum:     parseNum(vals[6] || '0'),
+  };
+}
+function camel(label) {
+  return normalize(label).split(' ').map((w, i) => i ? w[0].toUpperCase() + w.slice(1) : w).join('');
 }
 
 function extractPdfChunks(pdfBinaryStr) {
@@ -149,97 +239,63 @@ function extractPdfChunks(pdfBinaryStr) {
   return chunks;
 }
 
-function readRowValues(chunks, startIdx) {
-  const vals = [];
-  let j = startIdx;
-  while (vals.length < 9 && j < chunks.length) {
-    const v = chunks[j];
-    if (KNOWN_CATS.has(v) || v === 'Grand Total' || v === 'Close Ended Schemes') break;
-    vals.push(v);
-    j++;
-  }
-  return vals;
-}
-
-function looksLikeCategoryLabel(str) {
-  if (!str || str.length < 6) return false;
-  if (STRUCTURAL_LABELS.has(str)) return false;
-  if (/^[\d,.\-]+$/.test(str)) return false;
-  if (/^[ivxlcdmIVXLCDM]+$/.test(str)) return false;
-  if (/^[A-Z]$/.test(str)) return false;
-  return /Fund|ETF|Scheme|Plan/i.test(str);
-}
-
+/**
+ * Walks the text chunks of the report. A row is a text label followed by
+ * at least 6 figures (a "-" counts as a figure). Any other text label may be
+ * a section header, which sets the fund type for the rows under it.
+ */
 function parseCategories(chunks) {
   const categories = {};
   const unknownCategories = [];
+  const subTotals = [];
   let grandTotal = null;
+  let openEndedTotal = null;
+  let section = null;
+  let openEnded = true; // categories are taken from the open-ended block only
+
   let idx = 0;
-
   while (idx < chunks.length) {
-    const chunk = chunks[idx];
+    const label = chunks[idx];
+    if (!/[a-z]/i.test(label) || /^[ivxlcdm]+$/i.test(label)) { idx++; continue; }
 
-    if (chunk === 'Grand Total') {
-      const vals = [];
-      let j = idx + 1;
-      while (vals.length < 7 && j < chunks.length) vals.push(chunks[j++]);
-      grandTotal = {
-        schemes:    parseNum(vals[0]),
-        folios:     parseNum(vals[1]),
-        inflow:     parseNum(vals[2]),
-        redemption: parseNum(vals[3]),
-        netFlow:    parseNum(vals[4]),
-        aum:        parseNum(vals[5]),
-        avgAum:     parseNum(vals[6] || '0'),
-      };
-      break;
+    const vals = [];
+    let j = idx + 1;
+    while (vals.length < 7 && j < chunks.length && isNumToken(chunks[j])) vals.push(chunks[j++]);
+
+    if (vals.length < 6) {
+      const sec = detectSection(label);
+      if (sec) {
+        section = sec;
+        if (sec === 'closed' || sec === 'interval' || sec === 'fofDomestic') openEnded = false;
+      }
+      idx++;
+      continue;
     }
 
-    if (chunk === 'Close Ended Schemes') break;
+    const row = toRow(vals);
+    const n = normalize(label);
+    idx = j;
 
-    const catInfo = KNOWN_CATS.get(chunk);
+    if (n === 'grand total') { grandTotal = row; break; } // domestic FoF rows after it are info only
+    if (/^total a/.test(n))   { openEndedTotal = row; openEnded = false; continue; }
+    if (/^(sub )?total/.test(n)) { if (openEnded) subTotals.push({ section, label, ...row }); continue; }
+    if (!openEnded) continue;
+    if (/fund of funds scheme domestic/.test(n)) continue; // info only, already counted in its underlying schemes
 
-    if (catInfo) {
-      if (!categories[catInfo.key]) {
-        const vals = readRowValues(chunks, idx + 1);
-        if (vals.length >= 6) {
-          categories[catInfo.key] = {
-            label:      chunk,
-            type:       catInfo.type,
-            schemes:    parseNum(vals[0]),
-            folios:     parseNum(vals[1]),
-            inflow:     parseNum(vals[2]),
-            redemption: parseNum(vals[3]),
-            netFlow:    parseNum(vals[4]),
-            aum:        parseNum(vals[5]),
-            avgAum:     parseNum(vals[6] || '0'),
-          };
-          idx += 1 + vals.length;
-          continue;
-        }
-      }
-    } else if (looksLikeCategoryLabel(chunk)) {
-      const vals = readRowValues(chunks, idx + 1);
-      if (vals.length >= 6) {
-        unknownCategories.push({
-          label:      chunk,
-          schemes:    parseNum(vals[0]),
-          folios:     parseNum(vals[1]),
-          inflow:     parseNum(vals[2]),
-          redemption: parseNum(vals[3]),
-          netFlow:    parseNum(vals[4]),
-          aum:        parseNum(vals[5]),
-          avgAum:     parseNum(vals[6] || '0'),
-        });
-        idx += 1 + vals.length;
-        continue;
-      }
+    const def = CAT_MAP.get(`${section}:${n}`) || CAT_MAP.get(n);
+    const type = def?.type || SECTION_TYPE[section];
+    if (!type) continue; // a figure row outside any known section: not a fund category
+    const key = def?.key || `${section}_${camel(label)}`;
+    if (categories[key]) {
+      // same key seen twice in one report (should not happen): keep both by suffixing
+      categories[`${key}_${Object.keys(categories).length}`] = { label, type, ...row };
+    } else {
+      categories[key] = { label, type, ...row };
     }
-
-    idx++;
+    if (!def) unknownCategories.push({ key, label, section, ...row });
   }
 
-  return { categories, grandTotal, unknownCategories };
+  return { categories, grandTotal, openEndedTotal, subTotals, unknownCategories };
 }
 
 export default async function handler(req, res) {
@@ -272,8 +328,8 @@ export default async function handler(req, res) {
 
       const pdfBuf = Buffer.from(await pdfRes.arrayBuffer()).toString('binary');
       const chunks = extractPdfChunks(pdfBuf);
-      const { categories, grandTotal, unknownCategories } = parseCategories(chunks);
-      const catCount = Object.keys(categories).length;
+      const parsed = parseCategories(chunks);
+      const catCount = Object.keys(parsed.categories).length;
 
       if (catCount < 10) {
         res.status(422).json({
@@ -283,7 +339,7 @@ export default async function handler(req, res) {
         return;
       }
 
-      return sendSuccess(res, mon, year, categories, grandTotal, unknownCategories, catCount);
+      return sendSuccess(res, mon, year, parsed);
     }
 
     // No specific month: auto-resolve by trying candidates (month-1, month-2, ...)
@@ -297,10 +353,9 @@ export default async function handler(req, res) {
         if (!pdfRes2.ok) continue;
         const pdfBuf2 = Buffer.from(await pdfRes2.arrayBuffer()).toString('binary');
         const chunks2 = extractPdfChunks(pdfBuf2);
-        const { categories: cats2, grandTotal: gt2, unknownCategories: unk2 } = parseCategories(chunks2);
-        const catCount2 = Object.keys(cats2).length;
-        if (catCount2 < 10) continue;
-        return sendSuccess(res, cMon, cYear, cats2, gt2, unk2, catCount2);
+        const parsed2 = parseCategories(chunks2);
+        if (Object.keys(parsed2.categories).length < 10) continue;
+        return sendSuccess(res, cMon, cYear, parsed2);
       } catch (_) { continue; }
     }
 
@@ -311,19 +366,38 @@ export default async function handler(req, res) {
   }
 }
 
-function sendSuccess(res, mon, year, categories, grandTotal, unknownCategories, catCount) {
-  const byType = (t) => Object.values(categories).filter(c => c.type === t);
-  const sumAum = (arr) => arr.reduce((s, c) => s + (c.aum || 0), 0);
+function sendSuccess(res, mon, year, parsed) {
+  const { categories, grandTotal, openEndedTotal, subTotals, unknownCategories } = parsed;
+  const catCount = Object.keys(categories).length;
+  const all = Object.values(categories);
+  const byType = (t) => all.filter(c => c.type === t);
+  const sum = (arr, f) => arr.reduce((s, c) => s + (c[f] || 0), 0);
+  const round2 = (v) => Math.round(v * 100) / 100;
 
+  // Headline figures come from the report's Grand Total row (open-ended +
+  // close-ended + interval), the figure AMFI itself quotes. If that row is
+  // missing, fall back to the open-ended total, then to the sum of rows.
+  const totalsRow = grandTotal || openEndedTotal;
   const summary = {
-    totalAum:     grandTotal?.aum      || sumAum(Object.values(categories)),
-    totalFolios:  grandTotal?.folios   || 0,
-    totalNetFlow: grandTotal?.netFlow  || 0,
-    equityAum:    sumAum(byType('equity')),
-    debtAum:      sumAum(byType('debt')),
-    hybridAum:    sumAum(byType('hybrid')),
-    passiveAum:   sumAum(byType('passive')),
+    totalAum:     totalsRow?.aum     || round2(sum(all, 'aum')),
+    totalAvgAum:  totalsRow?.avgAum  || round2(sum(all, 'avgAum')),
+    totalFolios:  totalsRow?.folios  || sum(all, 'folios'),
+    totalNetFlow: totalsRow ? totalsRow.netFlow : round2(sum(all, 'netFlow')),
+    openEndedAum: openEndedTotal?.aum || round2(sum(all, 'aum')),
+    equityAum:    round2(sum(byType('equity'), 'aum')),
+    debtAum:      round2(sum(byType('debt'), 'aum')),
+    hybridAum:    round2(sum(byType('hybrid'), 'aum')),
+    passiveAum:   round2(sum(byType('passive'), 'aum')),
+    solutionAum:  round2(sum(byType('solution'), 'aum')),
+    totalsSource: grandTotal ? 'grandTotal' : openEndedTotal ? 'openEndedTotal' : 'sumOfCategories',
   };
+
+  // Self-check: the rows we kept should add up to the report's open-ended total.
+  const checks = openEndedTotal ? {
+    openEndedAumReported: openEndedTotal.aum,
+    openEndedAumParsed:   round2(sum(all, 'aum')),
+    matches: Math.abs(openEndedTotal.aum - sum(all, 'aum')) < 1,
+  } : null;
 
   res.setHeader('Content-Type', 'application/json');
   // Historical months never change — AMFI doesn't update past PDFs
@@ -339,8 +413,9 @@ function sendSuccess(res, mon, year, categories, grandTotal, unknownCategories, 
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.status(200).json({
     month: mon, year, reportDate: `${mon} ${year}`,
-    grandTotal, summary, categories,
+    grandTotal, openEndedTotal, summary, categories, subTotals,
     parsedCategories: catCount,
+    ...(checks && { checks }),
     ...(unknownCategories.length > 0 && { unknownCategories }),
     parsedAt: new Date().toISOString(),
   });
