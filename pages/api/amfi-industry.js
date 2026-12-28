@@ -179,9 +179,12 @@ function parseNum(str) {
 function isNumToken(str) {
   return /^-+$/.test(str) || /^-?[\d,]*\.?\d+$/.test(str);
 }
-// Row numbers and subtotal notes: "iv", "(i+ii+iii)"
+// Row numbers and subtotal notes: "iv", "(i+ii+iii)", or a note split
+// across chunks such as "(i+ii+...+xv+" then "xvi)"
 function isRomanRef(str) {
-  return /^\(?[ivxlcdm]+(\s*\+\s*[ivxlcdm]+)*\)?$/i.test(str.trim());
+  const t = str.trim();
+  if (/^[ivxlcdm]+$/i.test(t)) return true;
+  return /[+()]/.test(t) && /^[\s()+ivxlcdm]+$/i.test(t);
 }
 function toRow(vals) {
   return {
