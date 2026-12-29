@@ -18,7 +18,21 @@ const TYPE_COLORS = {
 const YEARS = [];
 for (let y = new Date().getFullYear(); y >= 2020; y--) YEARS.push(y);
 
-// Category keys must match KNOWN_CATS in pages/api/amfi-industry.js
+// Category keys must match CAT_DEFS in pages/api/amfi-industry.js
+// From the Aug 2026 report AMFI splits some old categories in two. For the
+// 12-month trends, an old key reads the sum of its new parts in those months.
+const CAT_ALIASES = {
+  sectoralThematic: ['sectoralFund', 'thematicFund'],
+  valueContra:      ['valueFund', 'contraFund'],
+};
+function catOf(m, key) {
+  const cats = m?.categories || {};
+  if (cats[key]) return cats[key];
+  const parts = (CAT_ALIASES[key] || []).map(k => cats[k]).filter(Boolean);
+  if (!parts.length) return undefined;
+  const sum = f => parts.reduce((s, c) => s + (c[f] || 0), 0);
+  return { ...parts[0], inflow: sum('inflow'), redemption: sum('redemption'), netFlow: sum('netFlow'), aum: sum('aum'), folios: sum('folios') };
+}
 const STICKY_CATS = [
   ['retirementFund', 'Retirement Fund'], ['childrensFund', "Children's Fund"],
   ['elss', 'ELSS'], ['multiAsset', 'Multi Asset'], ['flexiCap', 'Flexi Cap'],
@@ -485,7 +499,7 @@ export default function IndustryPage() {
     const hmCats = ['Flexi Cap','Mid Cap','Small Cap','Sectoral','Large Cap','Lg & Mid Cap','Multi Cap','ELSS'];
     const hmKeys = ['flexiCap','midCap','smallCap','sectoralThematic','largeCap','largeMidCap','multiCap','elss'];
     const labels  = months.map(m => m._label);
-    const hmData  = hmKeys.map(k => months.map(m => Math.round(m.categories?.[k]?.netFlow || 0)));
+    const hmData  = hmKeys.map(k => months.map(m => Math.round(catOf(m, k)?.netFlow || 0)));
     return (
       <div className="hm-scroll">
         <div className="hm-inner">
@@ -548,7 +562,7 @@ export default function IndustryPage() {
 
     const hmKeys = ['flexiCap','midCap','smallCap','sectoralThematic','largeCap','largeMidCap','multiCap','elss'];
     const hmCatsN= ['Flexi Cap','Mid Cap','Small Cap','Sectoral','Large Cap','Lg & Mid Cap','Multi Cap','ELSS'];
-    const hmData = hmKeys.map(k => months.map(m => Math.round(m.categories?.[k]?.netFlow||0)));
+    const hmData = hmKeys.map(k => months.map(m => Math.round(catOf(m, k)?.netFlow||0)));
     const leadData = hmKeys.map((k,i) => ({ n:hmCatsN[i], v: hmData[i].reduce((s,x)=>s+x,0) }))
       .concat([
         { n:'Multi Asset Alloc', v: months.map(m=>Math.round(m.categories?.multiAsset?.netFlow||0)).reduce((s,x)=>s+x,0) },
@@ -564,7 +578,7 @@ export default function IndustryPage() {
     const stickyData = STICKY_CATS.map(([key, label]) => {
       let netSum = 0, grossSum = 0;
       months.forEach(m => {
-        const c = m.categories?.[key];
+        const c = catOf(m, key);
         if (c) { netSum += (c.netFlow || 0); grossSum += (c.inflow || 0); }
       });
       const v = grossSum > 0 ? Math.round((netSum / grossSum) * 100) : 0;
@@ -574,7 +588,7 @@ export default function IndustryPage() {
     const redmData = REDEMPTION_CATS.map(([key, label]) => {
       const ratios = [];
       months.forEach(m => {
-        const c = m.categories?.[key];
+        const c = catOf(m, key);
         if (c && c.aum > 0) ratios.push((c.redemption || 0) / c.aum * 100);
       });
       const avg = ratios.length ? ratios.reduce((s, x) => s + x, 0) / ratios.length : 0;
