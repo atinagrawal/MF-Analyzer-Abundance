@@ -170,6 +170,12 @@ async function sendLifecycleEmail(userId, email, emailType, { subject, html, tex
 // than unconditional.
 
 const SESSION_REFRESH_MS = 5 * 60 * 1000; // 5 minutes
+// admin/distributor are rare accounts (a handful of people, not bulk site
+// traffic) -- re-verifying them against the DB on every single request
+// closes the stale-privilege window entirely for the roles where that
+// actually matters, without reintroducing a per-request query for the
+// overwhelming majority of (client-role) sessions.
+const PRIVILEGED_ROLES = new Set(['admin', 'distributor']);
 
 function applyUserFieldsToToken(token, row) {
   token.role = row.role ?? 'client';
@@ -212,16 +218,27 @@ async function refreshTokenFromDb(token) {
       return null;
     }
     applyUserFieldsToToken(token, rows[0]);
+    // Only advance the throttle window on a SUCCESSFUL read. If this stays
+    // unset, the next request retries immediately instead of silently
+    // coasting on stale data for another full window on every failed
+    // attempt during a sustained outage.
+    token.lastRefresh = Date.now();
+    touchLastActive(token.sub);
+    return token;
   } catch (e) {
     console.error('[auth][jwt refresh]', e.message);
-    // Keep the token's previous (stale) values on a transient failure
-    // (DB unreachable, timeout) rather than invalidating a possibly-valid
-    // session over a blip -- "stale beats broken", same convention used
-    // elsewhere in this app.
+    if (PRIVILEGED_ROLES.has(token.role)) {
+      // Admin/distributor: fail CLOSED on any refresh error rather than
+      // keep serving elevated access we can no longer verify against the
+      // DB. These accounts are rare enough that this never meaningfully
+      // adds to the query volume this whole change exists to cut.
+      return null;
+    }
+    // Ordinary client sessions: keep the stale cached values rather than
+    // invalidate a possibly-still-valid session over a transient blip --
+    // "stale beats broken", same convention used elsewhere in this app.
+    return token;
   }
-  token.lastRefresh = Date.now();
-  touchLastActive(token.sub);
-  return token;
 }
 
 // ── Auth config ───────────────────────────────────────────────────────────────
@@ -376,7 +393,10 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         return token;
       }
       const now = Date.now();
-      if (!token.lastRefresh || now - token.lastRefresh > SESSION_REFRESH_MS) {
+      const needsRefresh = !token.lastRefresh
+        || now - token.lastRefresh > SESSION_REFRESH_MS
+        || PRIVILEGED_ROLES.has(token.role); // re-verify every request, not just every 5 min
+      if (needsRefresh) {
         return await refreshTokenFromDb(token);
       }
       return token;
