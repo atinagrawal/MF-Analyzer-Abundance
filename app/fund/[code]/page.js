@@ -1,4 +1,5 @@
 import { redirect, permanentRedirect, notFound } from 'next/navigation';
+import { cache } from 'react';
 import fs from 'fs';
 import path from 'path';
 import pool from '@/lib/db';
@@ -20,7 +21,10 @@ export const revalidate = 21600;
  * 2. Local `data/screener.json` fallback (guarantees resilience during DB cold-starts)
  * 3. Lineage resolver for predecessor/merged scheme codes
  */
-async function getFundMetadataRecord(code) {
+// cache() dedupes this across generateMetadata() and the page component --
+// without it, every uncached (non-ISR-hit) render issued 2-3 near-identical
+// Postgres queries for the same fund code (confirmed in production logs).
+const getFundMetadataRecord = cache(async function getFundMetadataRecord(code) {
   if (!code || isNaN(Number(code))) return null;
   const numCode = Number(code);
   const strCode = String(code);
@@ -136,7 +140,7 @@ async function getFundMetadataRecord(code) {
   }
 
   return null;
-}
+});
 
 export async function generateMetadata({ params }) {
   const { code } = await params;

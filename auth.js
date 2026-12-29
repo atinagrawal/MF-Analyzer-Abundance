@@ -164,6 +164,66 @@ async function sendLifecycleEmail(userId, email, emailType, { subject, html, tex
   }
 }
 
+// ── JWT session helpers ──────────────────────────────────────────────────────
+// See the `jwt`/`session` callbacks below for why this exists: JWT strategy
+// runs its callback on every request, so DB reads here are throttled rather
+// than unconditional.
+
+const SESSION_REFRESH_MS = 5 * 60 * 1000; // 5 minutes
+
+function applyUserFieldsToToken(token, row) {
+  token.role = row.role ?? 'client';
+  token.blocked = row.is_blocked === true;
+  const plan = row.plan ?? 'free';
+  const expires = row.plan_expires_at ? new Date(row.plan_expires_at) : null;
+  const isLifetime  = plan === 'pro_lifetime';
+  const isProAnnual = plan === 'pro'   && expires && expires > new Date();
+  const isTrial      = plan === 'trial' && expires && expires > new Date();
+  token.plan          = (isLifetime || isProAnnual || isTrial) ? 'pro' : 'free';
+  token.planTier      = isLifetime ? 'lifetime' : isProAnnual ? 'annual' : isTrial ? 'trial' : 'free';
+  token.planExpiresAt = (isProAnnual || isTrial) ? expires.toISOString() : null;
+  token.defaultPan    = row.default_pan ?? null;
+  token.familyName    = row.family_name ?? null;
+}
+
+// Fire-and-forget, throttled to at most once/hour per user — see the
+// original comment this was lifted from: this is what "last active" in the
+// admin panel and the lifecycle-email win-back window read from.
+function touchLastActive(userId) {
+  pool.query(
+    `UPDATE users SET last_active_at = NOW()
+     WHERE id = $1 AND (last_active_at IS NULL OR last_active_at < NOW() - INTERVAL '1 hour')`,
+    [userId]
+  ).catch(e => console.error('[last_active_at]', e.message));
+}
+
+async function refreshTokenFromDb(token) {
+  try {
+    const { rows } = await pool.query(
+      `SELECT role, is_blocked, plan, plan_expires_at, default_pan, family_name FROM users WHERE id = $1`,
+      [token.sub]
+    );
+    if (!rows[0]) {
+      // User row no longer exists (deleted account) -- invalidate the
+      // session rather than keep serving cached fields off a dead user
+      // forever. Returning null from this callback clears the cookie.
+      // A transient DB error (below) is different: that keeps the token
+      // as-is, since the user very likely still exists.
+      return null;
+    }
+    applyUserFieldsToToken(token, rows[0]);
+  } catch (e) {
+    console.error('[auth][jwt refresh]', e.message);
+    // Keep the token's previous (stale) values on a transient failure
+    // (DB unreachable, timeout) rather than invalidating a possibly-valid
+    // session over a blip -- "stale beats broken", same convention used
+    // elsewhere in this app.
+  }
+  token.lastRefresh = Date.now();
+  touchLastActive(token.sub);
+  return token;
+}
+
 // ── Auth config ───────────────────────────────────────────────────────────────
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
@@ -255,7 +315,14 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     }),
   ],
 
-  session: { strategy: 'database' },
+  // JWT, not database sessions: 'database' strategy means every single
+  // auth() call -- which fires on nearly every request via layouts/widgets --
+  // round-trips to Postgres (getSessionAndUser join) just to validate the
+  // cookie. That was a major, continuous contributor to this shared Prisma
+  // Postgres account's operation count. The adapter above is still needed
+  // (and still used) for user/account persistence -- createUser, Google
+  // account linking, etc. -- those only fire at sign-in time, not per request.
+  session: { strategy: 'jwt' },
 
   callbacks: {
     // Only Google needs a check here: the Resend/email provider's own
@@ -290,49 +357,54 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       return true;
     },
 
-    async session({ session, user }) {
-      if (session?.user) {
-        session.user.id      = user.id;
-        session.user.role    = user.role ?? 'client';
+    // JWT strategy: this runs on EVERY request (unlike database-strategy's
+    // session callback, which only ran after an adapter DB lookup already
+    // happened). To avoid trading one per-request Postgres hit for another,
+    // a fresh DB read only happens at sign-in (`user` present, and the
+    // adapter already fetched the row -- no extra query needed) and at most
+    // once per SESSION_REFRESH_MS afterwards, via `token.lastRefresh`. In
+    // between, the token's own cached fields are reused as-is. This means
+    // role/plan/block-status can lag reality by up to SESSION_REFRESH_MS
+    // (previously instant under 'database' strategy) -- an acceptable
+    // trade for cutting this from "one Postgres query per request" to "one
+    // every few minutes per signed-in user".
+    async jwt({ token, user }) {
+      if (user) {
+        applyUserFieldsToToken(token, user);
+        touchLastActive(user.id);
+        token.lastRefresh = Date.now();
+        return token;
+      }
+      const now = Date.now();
+      if (!token.lastRefresh || now - token.lastRefresh > SESSION_REFRESH_MS) {
+        return await refreshTokenFromDb(token);
+      }
+      return token;
+    },
+
+    async session({ session, token }) {
+      if (session?.user && token) {
+        session.user.id = token.sub;
+        session.user.role = token.role ?? 'client';
         // Already-signed-in user who gets blocked mid-session (signIn only
         // runs again on their NEXT sign-in attempt) -- see
         // components/BlockedAccountGate.jsx, which reads this to redirect
-        // them to /account-blocked.
-        session.user.blocked = user.is_blocked === true;
+        // them to /account-blocked. Freshness now bounded by
+        // SESSION_REFRESH_MS rather than instant -- see jwt() above.
+        session.user.blocked = token.blocked === true;
         // Include plan so client components can check without extra fetch
-        const plan    = user.plan ?? 'free';
-        const expires = user.plan_expires_at ? new Date(user.plan_expires_at) : null;
-        const isLifetime  = plan === 'pro_lifetime';
-        const isProAnnual = plan === 'pro'   && expires && expires > new Date();
-        const isTrial     = plan === 'trial' && expires && expires > new Date();
-        session.user.plan          = (isLifetime || isProAnnual || isTrial) ? 'pro' : 'free';
-        session.user.planTier      = isLifetime ? 'lifetime' : isProAnnual ? 'annual' : isTrial ? 'trial' : 'free';
-        session.user.planExpiresAt = (isProAnnual || isTrial) ? expires.toISOString() : null;
+        session.user.plan = token.plan ?? 'free';
+        session.user.planTier = token.planTier ?? 'free';
+        session.user.planExpiresAt = token.planExpiresAt ?? null;
         // CAS Tracker's default multi-PAN family tab -- see
         // app/api/cas/default-pan/route.js. Included here so the common
         // case (viewing your own account) needs no extra fetch; an admin
         // viewing a CLIENT's family CAS fetches THAT client's default_pan
         // via the API instead, since it's not on the admin's own session.
-        session.user.defaultPan = user.default_pan ?? null;
+        session.user.defaultPan = token.defaultPan ?? null;
         // User-editable multi-PAN family label -- see
-        // app/api/cas/family-name/route.js. Included here so the common
-        // case (viewing your own account) needs no extra fetch; an admin
-        // viewing a CLIENT's family CAS fetches THAT client's family_name
-        // via the API instead, since it's not on the admin's own session.
-        session.user.familyName = user.family_name ?? null;
-
-        // Fire-and-forget, throttled to at most once/hour per user — this
-        // callback runs on essentially every useSession()/auth() check, so
-        // writing on every call would turn routine page loads into DB
-        // writes. Before this, there was NO usage signal at all beyond
-        // created_at and whatever a user explicitly saved (CAS uploads,
-        // proposals) — this is what "last active" in the admin panel and
-        // the lifecycle-email win-back window read from.
-        pool.query(
-          `UPDATE users SET last_active_at = NOW()
-           WHERE id = $1 AND (last_active_at IS NULL OR last_active_at < NOW() - INTERVAL '1 hour')`,
-          [user.id]
-        ).catch(e => console.error('[last_active_at]', e.message));
+        // app/api/cas/family-name/route.js. Same pattern as defaultPan above.
+        session.user.familyName = token.familyName ?? null;
       }
       return session;
     },
